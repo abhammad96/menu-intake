@@ -886,7 +886,7 @@ select.f{border:1px solid var(--line);border-radius:11px;padding:8px 10px;backgr
       <div>
         <h3>٢ · راجع وعدّل <small id="miCount"></small></h3>
         <div class="mi-list" id="miList"></div>
-        <div style="display:flex;gap:8px;margin-top:10px"><button class="btn sm" id="miAdd">+ منتج يدوي</button><button class="btn sm" id="miClear">امسح الكل</button></div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn sm" id="miAdd">+ منتج يدوي</button><button class="btn sm" id="miClear">امسح الكل</button><button class="btn sm" id="miFetch" style="display:none"></button></div>
       </div>
 
       <div>
@@ -2011,14 +2011,90 @@ function fromDocx(segs){const out=[];let cur=null;
     if(!s.body)continue;if(!cur)cur={media:null,lines:[]};cur.lines.push(s.body);if(hasPrice(s.body))flush()}
   flush();return out}
 
+
+/* ---- a saved page's own data ----
+   Delivery apps render from JSON embedded in the page, and that JSON is kept
+   in a "Webpage, complete" save. It beats reading the rendered text: the price
+   there is a number, not an icon, and nothing is duplicated. Look for objects
+   that carry a name and a price, whatever the site calls them. */
+const JK={
+  name:/^(ar_?name|name_?ar|name|title|item_?name|product_?name|label|display_?name)$/i,
+  desc:/^(ar_?description|description_?ar|description|desc|details|subtitle|summary)$/i,
+  price:/^(price|amount|unit_?price|base_?price|final_?price|cost|value)$/i,
+  cal:/^(calorie|calories|cal|kcal|energy)$/i,
+  img:/^(image|img|photo|picture|image_?url|img_?url|thumbnail)$/i};
+const asNum=v=>{if(typeof v==='number')return isFinite(v)?v:null;
+  if(typeof v==='string'&&/^[0-9]+(\.[0-9]+)?$/.test(v.trim()))return +v;return null};
+const pickStr=v=>{
+  if(typeof v==='string')return v.trim();
+  if(v&&typeof v==='object'){for(const k of ['ar','ar_SA','arabic','value','text','en'])
+    if(typeof v[k]==='string')return v[k].trim()}
+  return ''};
+
+function mineObj(o,out,seen){
+  if(!o||typeof o!=='object')return;
+  if(Array.isArray(o)){for(const x of o)mineObj(x,out,seen);return}
+  let name='',desc='',price=null,cal=null,img='';
+  for(const k of Object.keys(o)){
+    const v=o[k];
+    if(!name&&JK.name.test(k)){const t=pickStr(v);if(t.length>=2&&t.length<=90)name=t}
+    else if(!desc&&JK.desc.test(k)){const t=pickStr(v);if(t&&t.length<=400)desc=t}
+    else if(price==null&&JK.price.test(k)){const n=asNum(typeof v==='object'&&v?pickStr(v)||v.value:v);if(n!=null&&n>0&&n<100000)price=n}
+    else if(cal==null&&JK.cal.test(k)){const n=asNum(v);if(n!=null&&n>0&&n<20000)cal=n}
+    else if(!img&&JK.img.test(k)){const t=pickStr(v);if(/^https?:\/\//.test(t))img=t}
+  }
+  if(name&&price!=null){
+    const key=name+'|'+price;
+    if(!seen.has(key)){seen.add(key);
+      out.push({name:cl(name),desc:cl(desc),price:String(price),cal:cal==null?'':String(cal),media:null,url:img,on:true})}
+  }
+  for(const k of Object.keys(o))mineObj(o[k],out,seen);
+}
+
+/* Pull out every balanced {...} that mentions a price-like key, and parse it. */
+function jsonChunks(txt){
+  const out=[];const re=/"(?:price|amount|unit_?price|base_?price|final_?price)"\s*:/gi;
+  let m,guard=0;
+  while((m=re.exec(txt))&&guard++<4000){
+    let i=m.index;
+    while(i>0&&txt[i]!=='{')i--;
+    if(txt[i]!=='{')continue;
+    let depth=0,inStr=false,esc=false,end=-1;
+    for(let j=i;j<txt.length&&j-i<20000;j++){const c=txt[j];
+      if(esc){esc=false;continue}
+      if(c==='\\'){esc=true;continue}
+      if(c==='"'){inStr=!inStr;continue}
+      if(inStr)continue;
+      if(c==='{')depth++;else if(c==='}'){depth--;if(!depth){end=j;break}}}
+    if(end<0)continue;
+    out.push(txt.slice(i,end+1));
+    re.lastIndex=end;
+  }
+  return out}
+
+function fromSavedData(html){
+  const out=[],seen=new Set();
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  for(const sc of doc.querySelectorAll('script')){
+    const t=sc.textContent||'';if(t.length<40)continue;
+    if((sc.type||'').includes('json')){try{mineObj(JSON.parse(t),out,seen);continue}catch(e){}}
+    for(const chunk of jsonChunks(t)){try{mineObj(JSON.parse(chunk),out,seen)}catch(e){}}
+  }
+  if(!out.length)for(const chunk of jsonChunks(html)){try{mineObj(JSON.parse(chunk),out,seen)}catch(e){}}
+  return out}
+
 /* ---- a saved web page: the structure is in the DOM, not the text ---- */
 const BLK=/^(ADDRESS|ARTICLE|ASIDE|A|BR|BUTTON|DD|DIV|DL|DT|FIELDSET|FIGURE|FOOTER|FORM|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|PRE|SECTION|TABLE|TD|TH|TR|UL)$/;
 function elTxt(n){if(n.nodeType===3)return n.nodeValue.replace(/\s+/g,' ');if(n.nodeType!==1)return'';
   let o='';for(const c of n.childNodes)o+=elTxt(c);return BLK.test(n.tagName)?'\n'+o+'\n':o}
 const elLines=n=>elTxt(n).split('\n').map(l=>cl(l).replace(/\s{2,}/g,' ').trim()).filter(Boolean);
-const priced=el=>hasPrice(cl(el.textContent||''));
+let bare=false;   // second pass: accept a lone number as the price
+const BARE=/^[0-9]{1,5}(?:[.,][0-9]{1,2})?$/;
+const priced=el=>{const t=cl(el.textContent||'').trim();
+  return hasPrice(t)||(bare&&BARE.test(t))};
 const leafPriced=el=>priced(el)&&![...el.children].some(priced);
-function fromHtml(html){const doc=new DOMParser().parseFromString(html,'text/html');
+function fromHtml(html,allowBare){bare=!!allowBare;
+  const doc=new DOMParser().parseFromString(html,'text/html');
   doc.querySelectorAll('script,style,noscript,svg,head,iframe,template,link,meta').forEach(e=>e.remove());
   const body=doc.body;if(!body)return[];
   const seen=new Set(),out=[];
@@ -2029,7 +2105,7 @@ function fromHtml(html){const doc=new DOMParser().parseFromString(html,'text/htm
       el=p;const len=cl(el.textContent).length;if(len>=want||len>300)break}
     const ls=elLines(el);if(!ls.length)continue;
     const key=ls.join('|');if(seen.has(key))continue;seen.add(key);
-    const p=block(ls.slice(-4).join('\n'));if(p&&p.name)out.push({...p,media:null,on:!!p.price})}
+    const p=block(ls.slice(-4).join('\n'));if(p&&p.name)out.push({...p,media:null,url:'',on:!!p.price})}
   return out}
 
 /* ---- state ---- */
@@ -2059,6 +2135,8 @@ function list(){const box=$('#miList');if(!box)return;box.textContent='';
       '</div><input style="margin-top:7px" value="'+esc(r.desc)+'" data-i="'+i+'" data-k="desc" placeholder="الوصف" aria-label="الوصف">'+
       (r.media&&r.on&&idx>=0?'<div class="mi-fn">'+esc(fname(r,idx))+'</div>':'')+'</div>';
     box.appendChild(el)});
+  const need=items.filter(r=>r.url&&!r.media).length,fb=$('#miFetch');
+  if(fb){fb.style.display=need?'':'none';fb.textContent='⬇ اجلب '+need+' صورة من روابطها'}
   const n=on.length,wi=on.filter(r=>r.media).length;
   $('#miCount').textContent=n?n+' منتج'+(wi?' · '+wi+' بصورة':' · بلا صور'):'';
   $('#miExTbl').disabled=!n;$('#miExImg').disabled=!wi;
@@ -2109,8 +2187,15 @@ async function readDoc(f){const e=ext(f.name);$('#miPagesW').style.display=e==='
         : 'قريت '+text.trim().length+' حرف من '+doc.numPages+' صفحة، لكن ما لقيت أسعار. صفحة محفوظة من تطبيق توصيل تطبع السعر كأيقونة ما تُقرأ، وتكرّر الأسماء. الحل: افتح الصفحة ← Ctrl+S ← ارفع ملف الـ html هنا بدل الـ PDF.'))}
   else if(e==='docx'){dropMedia();const v=fromDocx(await docxSegs(f,blobs));
     load2(v,v.length?'طلع '+v.length+' منتج من ملف Word.':'ما لقيت منتجات في ملف Word.')}
-  else if(e==='html'||e==='htm'){dropMedia();const v=fromHtml(await f.text());
-    load2(v,v.length?'طلع '+v.length+' منتج من الصفحة المحفوظة — راجع الأسماء والأسعار.':'ما لقيت منتجات لها سعر. جرّب «نص ملصوق».')}
+  else if(e==='html'||e==='htm'){dropMedia();
+    const html=await f.text();
+    let v=fromSavedData(html),how='من بيانات الصفحة';
+    if(v.length<2){const t=fromHtml(html,false);if(t.length>v.length){v=t;how='من نص الصفحة'}}
+    if(v.length<2){const t=fromHtml(html,true);if(t.length>v.length){v=t;how='من نص الصفحة (الأرقام كأسعار)'}}
+    const pics=v.filter(x=>x.url).length;
+    load2(v,v.length
+      ?'طلع '+v.length+' منتج '+how+(pics?' · '+pics+' لها رابط صورة':'')+' — راجع الأسماء والأسعار.'
+      :'ما لقيت منتجات في الصفحة المحفوظة. تأكد إنك حفظتها بخيار «Webpage, Complete» مو «HTML Only».')}
   else{const v=fromSheet(await f.arrayBuffer());
     load2(v,v.length?'قرأت '+v.length+' صف.':'ما لقيت عمود باسم المنتج. لازم الصف الأول يكون عناوين.')}}
 
@@ -2200,6 +2285,21 @@ function wire(){if(wired)return;wired=true;
     if(!/^https?:\/\//i.test(v)){st('الرابط لازم يبدأ بـ https://','bad');return}
     window.open(v,'_blank','noopener');st('فتحت الرابط. احفظ الصفحة ثم ارفعها في «ملف جاهز».')};
   $('#miAdd').onclick=()=>{items.push({name:'',desc:'',price:'',cal:'',media:null,on:true});list()};
+  $('#miFetch').onclick=async()=>{
+    const todo=items.filter(r=>r.url&&!r.media);
+    if(!todo.length)return;
+    let ok=0,fail=0;
+    for(let i=0;i<todo.length;i++){const r=todo[i];
+      st('أجلب الصور… '+(i+1)+'/'+todo.length);
+      try{const res=await fetch(r.url,{mode:'cors'});
+        if(!res.ok)throw new Error(res.status);
+        const bl=await res.blob();
+        if(!/^image\//.test(bl.type||''))throw new Error('نوع غير صورة');
+        const key='net/'+i+'-'+(r.url.split('/').pop()||'img.jpg').split('?')[0];
+        blobs.set(key,bl);r.media=key;ok++}
+      catch(e){fail++}}
+    list();
+    st(ok?('جبت '+ok+' صورة'+(fail?' · '+fail+' ما وصلت (الموقع يمنع الجلب — نزّلها يدويًا)':'')):'ما وصلت أي صورة — الموقع يمنع جلب صوره من صفحة ثانية. استخدم صور مجلد الحفظ.', ok?'good':'bad')};
   $('#miClear').onclick=()=>{items=[];waMsgs=null;dropMedia();list();st('')};
   $('#miBrand').onchange=e=>{brandKey=e.target.value;drawerHint();list()};
   $('#miExTbl').onclick=()=>{try{exTable()}catch(err){st('ما نزل الملف: '+(err.message||err),'bad')}};
