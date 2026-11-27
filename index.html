@@ -880,6 +880,7 @@ select.f{border:1px solid var(--line);border-radius:11px;padding:8px 10px;backgr
           <button class="btn" id="miLinkGo">افتح الرابط</button>
           <p class="note-gap" style="margin-top:12px"><b>ما فيه متصفح يقرأ الرابط مباشرة</b> — أي صفحة ممنوعة من قراءة محتوى موقع ثاني، وهذا قيد أمني في المتصفح نفسه. الحل: افتح الرابط ← <b>Ctrl+S</b> ← ارفع ملف الـ html في «ملف جاهز». على الجوال: مشاركة ← طباعة ← حفظ كـ PDF.</p>
         </div>
+        <div class="mi-st" id="miStatus"></div>
       </div>
 
       <div>
@@ -897,7 +898,6 @@ select.f{border:1px solid var(--line);border-radius:11px;padding:8px 10px;backgr
           <div class="seg" id="miImgFmt"><button data-v="jpg" class="on">JPG</button><button data-v="pdf">PDF</button></div>
           <button class="btn" id="miExImg" disabled>نزّل الصور</button></div>
         <label class="mi-ex" style="gap:8px"><input type="checkbox" id="miNum" class="chk" checked><span style="min-width:0;font-size:13.5px">رقّم الملفات بالترتيب — <span class="mi-fn" style="display:inline;margin:0">01 - اسم المنتج.jpg</span></span></label>
-        <div class="mi-st" id="miStatus"></div>
       </div>
     </div>
   </section>
@@ -1917,10 +1917,21 @@ const cl=s=>String(s==null?'':s).replace(BIDI,'').replace(/ /g,' ');
 const dg=s=>s.replace(/[٠-٩]/g,d=>String.fromCharCode(d.charCodeAt(0)-0x0660+48)).replace(/[۰-۹]/g,d=>String.fromCharCode(d.charCodeAt(0)-0x06f0+48));
 const isAr=s=>/[؀-ۿﭐ-﻿]/.test(s);
 const CAL=[/(?:السعرات\s*(?:الحرارية)?|سعرات)\s*:?\s*([0-9]+(?:\.[0-9]+)?)/,/([0-9]+(?:\.[0-9]+)?)\s*(?:سعرات|سعرة|سعره|كالوري|kcal|cal)(?![؀-ۿa-z])/i,/calories?\s*:?\s*([0-9]+(?:\.[0-9]+)?)/i];
-const PRC=[/(?:السعر|سعر)\s*:?\s*([0-9]+(?:[.,][0-9]+)?)/,/([0-9]+(?:[.,][0-9]+)?)\s*(?:ريال|ريالا|ر\.?\s?س|SAR|﷼)/i,/price\s*:?\s*([0-9]+(?:[.,][0-9]+)?)/i];
+const CUR='(?:ريال|ريالا|ر\\.?\\s?س|SAR|SR|﷼|\u20c0)';
+const PRC=[new RegExp('(?:السعر|سعر)\\s*:?\\s*([0-9]+(?:[.,][0-9]+)?)'),
+  new RegExp('([0-9]+(?:[.,][0-9]+)?)\\s*'+CUR,'i'),
+  new RegExp(CUR+'\\s*([0-9]+(?:[.,][0-9]+)?)','i'),
+  /price\s*:?\s*([0-9]+(?:[.,][0-9]+)?)/i];
 const hasPrice=l=>PRC.some(re=>re.test(dg(l)));
 
-function pull(raw){let t=dg(cl(raw)),cal='',price='';
+/* A printed web page often stacks the same word over itself, so a name comes
+   back as "فلافلفلافلفلافلفلافل". Collapse a run of identical copies. */
+function unrepeat(t){
+  const fold=w=>{for(let k=4;k>=2;k--){if(w.length%k)continue;const u=w.length/k;
+    const p=w.slice(0,u);if(p.length>=2&&p.repeat(k)===w)return p}return w};
+  return t.split(/(\s+)/).map(x=>/\s/.test(x)?x:fold(x)).join('')}
+
+function pull(raw){let t=unrepeat(dg(cl(raw))),cal='',price='';
   for(const re of CAL){const m=t.match(re);if(m){cal=m[1];t=t.replace(m[0],' ');break}}
   for(const re of PRC){const m=t.match(re);if(m){price=m[1].replace(',','.');t=t.replace(m[0],' ');break}}
   return{text:t.replace(/[ \t]{2,}/g,' ').trim(),price,cal}}
@@ -2090,7 +2101,12 @@ function fromSheet(buf){const wb=XLSX.read(buf,{type:'array'}),out=[];
 async function readDoc(f){const e=ext(f.name);$('#miPagesW').style.display=e==='pdf'?'':'none';st('أقرأ الملف…');
   if(e==='pdf'){dropMedia();const{text,doc}=await pdfText(await f.arrayBuffer());const v=fromText(text);
     if($('#miPages').checked){st('أحوّل الصفحات لصور…');(await pdfPics(doc,blobs)).forEach((n,i)=>v.push({name:'صفحة '+(i+1),desc:'',price:'',cal:'',media:n,on:false}))}
-    load2(v,v.length?'طلع '+v.length+' سطر — راجعها كويس، قراءة العربي من PDF مو دائمًا مضبوطة.':'ما طلع نص. غالبًا المنيو صور — علّم الخيار وأعد الرفع.')}
+    const priced=v.filter(x=>x.price).length;
+    load2(v, priced>=2
+      ? 'طلع '+v.length+' سطر من '+doc.numPages+' صفحة، '+priced+' منها لها سعر — راجعها كويس، قراءة العربي من PDF مو دائمًا مضبوطة.'
+      : (text.trim().length<40
+        ? 'ما طلع نص من الـ '+doc.numPages+' صفحة — المنيو صور. علّم الخيار فوق وبتجيك الصفحات كصور.'
+        : 'قريت '+text.trim().length+' حرف من '+doc.numPages+' صفحة، لكن ما لقيت أسعار. صفحة محفوظة من تطبيق توصيل تطبع السعر كأيقونة ما تُقرأ، وتكرّر الأسماء. الحل: افتح الصفحة ← Ctrl+S ← ارفع ملف الـ html هنا بدل الـ PDF.'))}
   else if(e==='docx'){dropMedia();const v=fromDocx(await docxSegs(f,blobs));
     load2(v,v.length?'طلع '+v.length+' منتج من ملف Word.':'ما لقيت منتجات في ملف Word.')}
   else if(e==='html'||e==='htm'){dropMedia();const v=fromHtml(await f.text());
@@ -2174,7 +2190,10 @@ function wire(){if(wired)return;wired=true;
   $('#miWa').addEventListener('change',async e=>{const f=e.target.files[0];if(f)try{await readWa(f)}catch(err){st('ما قدرت أقرأ الملف: '+err.message,'bad')}});
   $('#miWaImgs').addEventListener('change',()=>{for(const im of ($('#miWaImgs').files||[]))blobs.set(im.name,im);if(waMsgs)applyWa()});
   $('#miSender').onchange=applyWa;
-  $('#miDoc').addEventListener('change',async e=>{const f=e.target.files[0];if(f)try{await readDoc(f)}catch(err){st('ما قدرت أقرأ الملف: '+err.message,'bad')}});
+  const reDoc=async()=>{const f=$('#miDoc').files[0];if(!f)return;
+    try{await readDoc(f)}catch(err){st('ما قدرت أقرأ الملف: '+err.message,'bad')}};
+  $('#miDoc').addEventListener('change',reDoc);
+  $('#miPages').addEventListener('change',reDoc);
   $('#miTxtGo').onclick=()=>{const raw=cl($('#miTxt').value).trim();if(!raw){st('الصق النص أول.','bad');return}
     const v=fromText(raw);load2(v,v.length?'طلع '+v.length+' منتج — راجعها.':'ما قدرت أفصل منتجات من النص.')};
   $('#miLinkGo').onclick=()=>{const v=($('#miLink').value||'').trim();
