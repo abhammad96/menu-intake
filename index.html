@@ -1003,7 +1003,7 @@ Best regards,
 ];
 
 /* ================= state ================= */
-let settings={nameEn:'',titleEn:'Partnerships Manager',name:'',title:'مسؤول المبيعات',phone:'',mail:'gmail',goal:25,fu:3,maxTry:3,waFrom:'',mailFrom:'',waMode:'app',waSelf:false,cap:40,brandName:'نينجا',primary:'',api:{ver:'v26.0',pid:'',tpl:'',lang:'ar',params:['brand']},...LS.get('settings',{})};
+let settings={nameEn:'',titleEn:'Partnerships Manager',name:'',title:'مسؤول المبيعات',phone:'',mail:'gmail',goal:25,fu:3,maxTry:3,waFrom:'',mailFrom:'',waMode:'app',waSelf:false,remind:false,remindAt:9,cap:40,brandName:'نينجا',primary:'',api:{ver:'v26.0',pid:'',tpl:'',lang:'ar',params:['brand']},...LS.get('settings',{})};
 let templates=LS.get('tpl',DEF_TPL);
 let meta=LS.get('meta',null);
 const DATA_VER='clean-2026-11-21';let dataVer='';
@@ -1266,6 +1266,7 @@ function renderToday(){
   $('#hstats').innerHTML=`<div><b>${R.out}</b>تواصل هالأسبوع</div><div><b>${R.replies}</b>ردود</div><div><b>${rows.filter(r=>OPEN.includes(stage(r))).length}</b>صفقات مفتوحة</div><div><b>${R.won.length}</b>انضموا</div>`;
   const du=dueList();$('#dueCount').textContent=du.length?du.length+' مهمة':'';
   $('#dueBadge').style.display=du.length?'':'none';$('#dueBadge').textContent=du.length;
+  appBadge(du.length);
   $('#dueList').innerHTML=du.length?du.slice(0,10).map(r=>{const m=M(r),od=daysBetween(m.nx,today()),t=tries(r);
     return `<div class="item" data-k="${r.key}"><div class="t"><b dir="auto">${esc(r.name)}</b><span>${sgTag(r)} ${od>0?`<span class="over">متأخرة ${dN(od)}</span>`:'مستحقة اليوم'} · ${t} محاولة${m.note?' · '+esc(m.note.slice(0,40)):''}</span></div>
      <div class="mini">${canWa(r)?`<button class="w" data-a="fu">متابعة</button>`:r.phone?`<a href="tel:+${r.phone}" data-a="call">اتصال</a>`:''}<button class="g" data-a="reply">ردّ ✓</button><button data-a="snooze">بكرة</button>${t>=settings.maxTry?'<button data-a="noreply">لا يرد ✗</button>':''}</div></div>`}).join('')+(du.length>10?`<div class="note">+${du.length-10} مهمة أخرى — شوفها في «المتابعة»</div>`:'')
@@ -1789,6 +1790,16 @@ function settingsM(tab='me'){
     <div class="grid2"><div class="fld"><label>المسمى</label><input id="sT" value="${esc(settings.title)}"></div><div class="fld"><label>جوالك (يظهر في الرسائل)</label><input id="sP" dir="ltr" value="${esc(settings.phone)}"></div></div>
     <div class="grid2"><div class="fld"><label>الاسم بالإنجليزي (للإيميلات)</label><input id="sNE" dir="ltr" value="${esc(settings.nameEn||'')}" placeholder="Abdulmalik Alhammad"></div><div class="fld"><label>المسمى بالإنجليزي</label><input id="sTE" dir="ltr" value="${esc(settings.titleEn||'')}" placeholder="Partnerships Manager"></div></div>
     <div class="grid2"><div class="fld"><label>هدف التواصل اليومي</label><input id="sG" type="number" min="1" value="${settings.goal}"></div><div class="fld"><label>المتابعة بعد (أيام)</label><input id="sF" type="number" min="1" value="${settings.fu}"></div></div>
+    <div class="fld" style="background:#EEF0FF;border:1px solid #D9DBFF;border-radius:12px;padding:10px 12px">
+      <label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin:0">
+        <input type="checkbox" class="chk" id="sRem" ${settings.remind?'checked':''}>
+        <b>🔔 ذكّرني بالمتابعات كل يوم</b></label>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+        <span style="font-size:13px">الساعة</span>
+        <select id="sRemAt" style="width:auto">${[7,8,9,10,11,12,13,14].map(h=>`<option value="${h}" ${(+settings.remindAt||9)===h?'selected':''}>${h<12?h+' صباحًا':h===12?'12 ظهرًا':(h-12)+' مساءً'}</option>`).join('')}</select>
+        <button class="btn sm" id="sRemTry">جرّب الإشعار</button></div>
+      <div style="font-size:12px;color:#3B3F8F;margin-top:6px">يطلع إشعار بعدد متابعات اليوم وأسماء أولها. يشتغل والأداة مفتوحة (حتى لو مصغّرة). وعدد المتابعات يظهر على أيقونة الأداة في شريط المهام لو مثبّتة.</div>
+    </div>
     <div class="fld"><label>اقتراح «لا يرد» بعد (محاولات)</label><input id="sM2" type="number" min="1" value="${settings.maxTry}"></div></div>
    <div ${tab==='send'?'':'hidden'}>
     <div class="fld" style="background:#E7F6EE;border:1px solid #CDEBD9;border-radius:12px;padding:10px 12px">
@@ -1822,7 +1833,13 @@ function settingsM(tab='me'){
     <p class="note">التوكن يُحفظ في هذا المتصفح فقط، ولا يدخل في النسخة الاحتياطية ولا في الملف إذا شاركته. استخدم توكن «System User» بصلاحية واتساب فقط.</p></div>
    <button class="btn primary lg" style="width:100%;margin-top:6px" id="sSave">حفظ</button>`);
   $('#sM').value=settings.mail;$('#sWM').value=settings.waMode;
-  const collect=()=>{settings={...settings,nameEn:$('#sNE').value.trim(),titleEn:$('#sTE').value.trim(),name:$('#sN').value.trim(),title:$('#sT').value.trim(),phone:$('#sP').value.trim(),goal:Math.max(1,+$('#sG').value||25),fu:Math.max(1,+$('#sF').value||3),maxTry:Math.max(1,+$('#sM2').value||3),
+  const askNotif=async()=>{if(!notifOK()){toast('المتصفح ما يدعم الإشعارات');return false}
+    if(Notification.permission==='granted')return true;
+    if(Notification.permission==='denied'){toast('الإشعارات ممنوعة — فعّلها من قفل العنوان 🔒 في المتصفح');return false}
+    return (await Notification.requestPermission())==='granted'};
+  if($('#sRem'))$('#sRem').onchange=async e=>{if(e.target.checked&&!(await askNotif()))e.target.checked=false};
+  if($('#sRemTry'))$('#sRemTry').onclick=async()=>{if(await askNotif()){const was=settings.remind;settings.remind=true;remindCheck(true);settings.remind=was}};
+  const collect=()=>{settings={...settings,nameEn:$('#sNE').value.trim(),titleEn:$('#sTE').value.trim(),name:$('#sN').value.trim(),title:$('#sT').value.trim(),phone:$('#sP').value.trim(),goal:Math.max(1,+$('#sG').value||25),fu:Math.max(1,+$('#sF').value||3),remind:!!($('#sRem')&&$('#sRem').checked),remindAt:+(($('#sRemAt')&&$('#sRemAt').value)||9),maxTry:Math.max(1,+$('#sM2').value||3),
     waFrom:$('#sWF').value.trim(),mailFrom:$('#sMF').value.trim(),waMode:$('#sWM').value,mail:$('#sM').value,waSelf:!!($('#sWSelf')&&$('#sWSelf').checked),cap:Math.max(5,+$('#sCap').value||40),brandName:$('#bN').value.trim(),primary,
     api:{ver:$('#aV').value.trim()||'v26.0',pid:$('#aP').value.trim(),tpl:$('#aT').value.trim(),lang:$('#aL').value.trim()||'ar',params}};LS.set('watoken',$('#aK').value.trim())};
   $('#md').onclick=e=>{const tb=e.target.closest('[data-tab]'),rm=e.target.closest('[data-prm]');if(tb){collect();tab=tb.dataset.tab;draw()}if(rm){collect();params.splice(+rm.dataset.prm,1);draw()}};
@@ -2443,6 +2460,33 @@ return{
   has(r){return !!M(r).menu}
 }})();
 
+
+/* ========== reminders ==========
+   The taskbar count shows on the installed app's icon (Chrome / Edge).
+   The daily reminder needs the app open somewhere — there is no server to
+   wake it — which on a working day it is. Both are inert where unsupported. */
+function appBadge(n){try{if(n>0&&navigator.setAppBadge)navigator.setAppBadge(n);else if(navigator.clearAppBadge)navigator.clearAppBadge()}catch(e){}}
+const notifOK=()=>typeof Notification!=='undefined';
+async function notify(title,body){
+  try{
+    const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();
+    if(reg&&reg.showNotification){await reg.showNotification(title,{body,icon:'icon-192.png',badge:'icon-192.png',tag:'ninja-due',lang:'ar',dir:'rtl'});return}
+  }catch(e){}
+  try{const n=new Notification(title,{body,tag:'ninja-due',lang:'ar',dir:'rtl'});n.onclick=()=>{window.focus();goTab('today');n.close()}}catch(e){}
+}
+function remindCheck(force){
+  if(!settings.remind||!notifOK()||Notification.permission!=='granted')return;
+  if(!force){if(new Date().getHours()<(+settings.remindAt||9))return;if(LS.get('remindDay','')===today())return}
+  const du=dueList();
+  if(!du.length&&!force)return;
+  LS.set('remindDay',today());
+  const names=du.slice(0,3).map(r=>r.name).join('، ');
+  notify(du.length?'عندك '+du.length+' متابعة اليوم':'ما عندك متابعات اليوم',
+         du.length?names+(du.length>3?' وغيرهم':''):'كل شي محدّث 👌');
+}
+setInterval(()=>remindCheck(false),15*60*1000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')remindCheck(false)});
+
 /* ========== Claude artifact ==========
    Inert anywhere else: window.claude only exists inside the artifact viewer
    and the installed desktop app. */
@@ -2489,6 +2533,7 @@ function caFirstRun(){
   applyTheme();load(dataset,srcInfo,true);
   if(!st||!ds)save(true);else setSync();
   await caInit();
+  setTimeout(()=>remindCheck(false),3000);
   if(!dataset.length&&!CA.pending)toast('ارفع ملف Excel للبدء');
   if(!LS.get('toured',0)&&!CA.pending)setTimeout(()=>tour(0),500);
   else if(!fh&&fsOK()&&!LS.get('fileTip',0)){LS.set('fileTip',1);setTimeout(()=>toast('نصيحة: اربط الأداة بملف قاعدة بيانات على جهازك',{l:'ربط',f:()=>linkFile('new')}),1500)}
