@@ -877,8 +877,17 @@ select.f{border:1px solid var(--line);border-radius:11px;padding:8px 10px;backgr
 
         <div data-mp="link" style="display:none">
           <div class="fld"><label>رابط المتجر في هنقرستيشن أو كيتا</label><input id="miLink" dir="ltr" placeholder="https://..."></div>
-          <button class="btn" id="miLinkGo">افتح الرابط</button>
-          <p class="note-gap" style="margin-top:12px"><b>ما فيه متصفح يقرأ الرابط مباشرة</b> — أي صفحة ممنوعة من قراءة محتوى موقع ثاني، وهذا قيد أمني في المتصفح نفسه. الحل: افتح الرابط ← <b>Ctrl+S</b> ← ارفع ملف الـ html في «ملف جاهز». على الجوال: مشاركة ← طباعة ← حفظ كـ PDF.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="miLinkGo">افتح الرابط</button></div>
+          <div class="note-gap" style="margin-top:12px;line-height:2">
+            <b>مرة وحدة فقط:</b> اسحب الزر الأخضر تحت إلى <b>شريط المفضلة</b> في المتصفح
+            (لو مخفي: <b>Ctrl+Shift+B</b>).
+            <div style="margin:10px 0"><a id="miGrabBtn" class="btn wa" style="text-decoration:none" draggable="true">🡇 اسحب المنيو</a>
+              <button class="btn sm" id="miGrabCopy" style="margin-inline-start:8px">انسخ الكود بدله</button></div>
+            <b>كل مرة:</b> افتح صفحة المتجر ← انزل لين تظهر كل الأصناف ← اضغط «اسحب المنيو» من المفضلة ← ارجع هنا والصق تحت.
+          </div>
+          <div class="fld"><label>الصق اللي انسحب</label><textarea id="miPaste" rows="4" dir="ltr" placeholder="[{&quot;name&quot;:…}]"></textarea></div>
+          <button class="btn primary" id="miPasteGo">حلّل المنسوخ</button>
+          <p class="note">الزر يقرأ الصفحة في متصفحك وينسخ الأصناف للحافظة. ما يرسل شي لأي مكان، وما يغيّر شي في الصفحة.</p>
         </div>
         <div class="mi-st" id="miStatus"></div>
       </div>
@@ -994,7 +1003,7 @@ Best regards,
 ];
 
 /* ================= state ================= */
-let settings={nameEn:'',titleEn:'Partnerships Manager',name:'',title:'مسؤول المبيعات',phone:'',mail:'gmail',goal:25,fu:3,maxTry:3,waFrom:'',mailFrom:'',waMode:'app',cap:40,brandName:'نينجا',primary:'',api:{ver:'v26.0',pid:'',tpl:'',lang:'ar',params:['brand']},...LS.get('settings',{})};
+let settings={nameEn:'',titleEn:'Partnerships Manager',name:'',title:'مسؤول المبيعات',phone:'',mail:'gmail',goal:25,fu:3,maxTry:3,waFrom:'',mailFrom:'',waMode:'app',waSelf:false,cap:40,brandName:'نينجا',primary:'',api:{ver:'v26.0',pid:'',tpl:'',lang:'ar',params:['brand']},...LS.get('settings',{})};
 let templates=LS.get('tpl',DEF_TPL);
 let meta=LS.get('meta',null);
 const DATA_VER='clean-2026-11-21';let dataVer='';
@@ -1095,7 +1104,19 @@ function fill(tpl,r){
    .replace(/\{my_name\}/g,settings.nameEn||settings.name||'[Your name]').replace(/\{my_title\}/g,settings.titleEn||'Partnerships Manager').replace(/\{type\}/g,t==='مطعم'?'restaurant':t==='كافيه'?'café':'business').replace(/\{in_district\}/g,d?` in ${d}, Riyadh`:' in Riyadh')
    .replace(/\{اسمي\}/g,settings.name||'[اسمك]').replace(/\{مسماي\}/g,settings.title||'').replace(/\{جوالي\}/g,settings.phone||'');
 }
-const waLink=(r,txt)=>settings.waMode==='web'?`https://web.whatsapp.com/send?phone=${r.phone}&text=${encodeURIComponent(txt)}`:`https://wa.me/${r.phone}?text=${encodeURIComponent(txt)}`;
+const waTo=(ph,txt)=>settings.waMode==='web'?`https://web.whatsapp.com/send?phone=${ph}&text=${encodeURIComponent(txt)}`:`https://wa.me/${ph}?text=${encodeURIComponent(txt)}`;
+/* Safe mode: the button opens YOUR OWN chat with the brand's details and a
+   link to its chat, so you open the merchant's chat yourself, one at a time,
+   from inside WhatsApp. */
+const myWa=()=>normPhone(settings.waFrom||settings.phone||'');
+const waSelfOn=()=>!!settings.waSelf&&!!myWa();
+function selfNote(r,txt){
+  const bits=[r.type,dist(r)].filter(Boolean).join(' · ');
+  return '📍 '+r.name+(bits?'\n'+bits:'')+
+    '\n\nافتح محادثته: https://wa.me/'+r.phone+
+    '\n\n— الرسالة الجاهزة، انسخها —\n'+txt;
+}
+const waLink=(r,txt)=>waSelfOn()?waTo(myWa(),selfNote(r,txt)):waTo(r.phone,txt);
 const WT='ninja_wa',MT='ninja_mail';
 function mailLink({to='',bcc='',su='',body=''}){
   if(settings.mail==='gmail'){const p=new URLSearchParams({view:'cm',fs:'1'});if(to)p.set('to',to);if(bcc)p.set('bcc',bcc);p.set('su',su);p.set('body',body);return 'https://mail.google.com/mail/'+(settings.mailFrom?'u/'+encodeURIComponent(settings.mailFrom)+'/':'')+'?'+p}
@@ -1460,7 +1481,7 @@ function compose(r,ch,tid){
       <div class="fld"><label>القالب</label><select id="cT">${templates.filter(x=>x.ch===ch).map(x=>`<option value="${x.id}" ${x.id===t.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
       ${ch==='email'?`<div class="grid2"><div class="fld"><label>البريد</label><input id="cE" type="email" dir="ltr" value="${esc(e)}" placeholder="info@brand.com"></div><div class="fld"><label>الموضوع</label><input id="cS" value="${esc(fill(t.subject,r))}"></div></div>`:''}
       <div class="fld"><label>الرسالة</label><textarea id="cB">${esc(fill(t.body,r))}</textarea></div>
-      <div class="actrow"><a class="btn ${ch==='wa'?'wa':'mail'} lg" id="go" target="${ch==='wa'?WT:MT}" rel="noopener">${ch==='wa'?I.wa+' افتح واتساب':I.mail+' افتح الإيميل'}</a><button class="btn lg" id="cp">نسخ</button></div>
+      <div class="actrow"><a class="btn ${ch==='wa'?'wa':'mail'} lg" id="go" target="${ch==='wa'?WT:MT}" rel="noopener">${ch==='wa'?I.wa+(waSelfOn()?' أرسل لنفسي':' افتح واتساب'):I.mail+' افتح الإيميل'}</a><button class="btn lg" id="cp">نسخ</button></div>
       <p class="note">بعد الضغط ينتقل البراند تلقائيًا إلى «المتابعة» ويُجدول له موعد متابعة.</p>`);
     const u=()=>{const go=$('#go'),b=$('#cB').value;if(ch==='wa')go.href=waLink(r,b);else{const to=$('#cE').value.trim();go.href=mailLink({to,su:$('#cS').value,body:b});go.classList.toggle('off',!to)}};u();
     ['cB','cS','cE'].forEach(id=>{const el=$('#'+id);if(el)el.oninput=u});
@@ -1499,7 +1520,7 @@ function bulkSend(src,ch){
       <div class="seg" style="margin-bottom:12px"><button class="${ch==='wa'?'on':''}" data-ch="wa">واتساب</button><button class="${ch==='email'?'on':''}" data-ch="email">إيميل</button></div>
       <div class="grid2"><div class="fld"><label>القالب</label><select id="bT">${tl.map(x=>`<option value="${x.id}" ${x.id===t.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
       <div class="fld"><label>تشمل</label><select id="bOnly"><option value="1" ${onlyNew?'selected':''}>الجدد فقط (لم يُتواصل معهم)</option><option value="0" ${!onlyNew?'selected':''}>الكل (متابعة أيضًا)</option></select></div></div>
-      <div class="note-gap" style="background:${from?'#EEF0FF':'#FEF4E6'};border-color:${from?'#D9DBFF':'#F6D9AE'};color:${from?'#3B3F8F':'#7A4A0E'}">${ch==='wa'?(from?`📱 الإرسال من رقم: <b dir="ltr">${esc(from)}</b> — تأكد إنه هو الحساب المفتوح في واتساب${settings.waMode==='web'?' ويب':''}.`:'📱 ما حددت رقم الإرسال — حدده من ⚙️ الإعدادات.'):(from?`✉️ الإرسال من: <b dir="ltr">${esc(from)}</b>${settings.mail==='gmail'?' (Gmail يفتح على هذا الحساب)':''}`:'✉️ ما حددت بريد الإرسال — حدده من ⚙️ الإعدادات.')}</div>
+      <div class="note-gap" style="background:${from?'#EEF0FF':'#FEF4E6'};border-color:${from?'#D9DBFF':'#F6D9AE'};color:${from?'#3B3F8F':'#7A4A0E'}">${ch==='wa'?(waSelfOn()?`🛡️ <b>الوضع الآمن شغّال</b> — بتفتح محادثتك أنت على <b dir="ltr">${esc(myWa())}</b>، وفيها رابط محادثة البراند. افتحه من جوالك.`:from?`📱 الإرسال من رقم: <b dir="ltr">${esc(from)}</b> — تأكد إنه هو الحساب المفتوح في واتساب${settings.waMode==='web'?' ويب':''}.`:'📱 ما حددت رقم الإرسال — حدده من ⚙️ الإعدادات.'):(from?`✉️ الإرسال من: <b dir="ltr">${esc(from)}</b>${settings.mail==='gmail'?' (Gmail يفتح على هذا الحساب)':''}`:'✉️ ما حددت بريد الإرسال — حدده من ⚙️ الإعدادات.')}</div>
       ${sent+list.length>settings.cap&&ch==='wa'?`<div class="note-gap">⚠️ اليوم أرسلت ${sent}، ومع هذي الدفعة يصير ${sent+list.length} — فوق حدّك (${settings.cap}). الإرسال الكثير لأرقام ما تعرفك من رقم شخصي يرفع احتمال تقييد الحساب. يُنصح تقسّمها على أيام.</div>`:''}
       ${ch==='wa'?`<div class="fsec"><h4>طريقة الإرسال</h4><div class="opts">
         <button class="opt ${mode==='api'?'on':''}" data-mode="api">⚡ تلقائي — WhatsApp Business API ${apiReady()?'':'<b>(غير مفعّل)</b>'}</button>
@@ -1770,6 +1791,13 @@ function settingsM(tab='me'){
     <div class="grid2"><div class="fld"><label>هدف التواصل اليومي</label><input id="sG" type="number" min="1" value="${settings.goal}"></div><div class="fld"><label>المتابعة بعد (أيام)</label><input id="sF" type="number" min="1" value="${settings.fu}"></div></div>
     <div class="fld"><label>اقتراح «لا يرد» بعد (محاولات)</label><input id="sM2" type="number" min="1" value="${settings.maxTry}"></div></div>
    <div ${tab==='send'?'':'hidden'}>
+    <div class="fld" style="background:#E7F6EE;border:1px solid #CDEBD9;border-radius:12px;padding:10px 12px">
+      <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;margin:0">
+        <input type="checkbox" class="chk" id="sWSelf" ${settings.waSelf?'checked':''} style="margin-top:2px">
+        <span><b>🛡️ الوضع الآمن — أرسل لنفسي أولًا</b><br>
+        <span style="font-size:12.5px;color:#0E7A3E">بدل ما تنفتح محادثة البراند مباشرة، تنفتح محادثتك أنت وفيها اسم البراند ورابط محادثته والرسالة الجاهزة. تفتح الرابط من جوالك بنفسك.<br>
+        يخلّي فتح المحادثات الجديدة أبطأ وبإرادتك، وهذا يقلّل احتمال التقييد — لكنه <b>ما يمنعه</b>: التقييد يجي من كثرة مراسلة أرقام غير محفوظة بسرعة.</span></span>
+      </label></div>
     <div class="grid2"><div class="fld"><label>رقم الواتساب اللي ترسل منه</label><input id="sWF" dir="ltr" value="${esc(settings.waFrom)}" placeholder="05XXXXXXXX"></div>
     <div class="fld"><label>البريد اللي ترسل منه</label><input id="sMF" dir="ltr" type="email" value="${esc(settings.mailFrom)}" placeholder="name@company.com"></div></div>
     <div class="grid2"><div class="fld"><label>فتح واتساب عبر</label><select id="sWM"><option value="app">تطبيق واتساب</option><option value="web">واتساب ويب (المتصفح)</option></select></div>
@@ -1795,7 +1823,7 @@ function settingsM(tab='me'){
    <button class="btn primary lg" style="width:100%;margin-top:6px" id="sSave">حفظ</button>`);
   $('#sM').value=settings.mail;$('#sWM').value=settings.waMode;
   const collect=()=>{settings={...settings,nameEn:$('#sNE').value.trim(),titleEn:$('#sTE').value.trim(),name:$('#sN').value.trim(),title:$('#sT').value.trim(),phone:$('#sP').value.trim(),goal:Math.max(1,+$('#sG').value||25),fu:Math.max(1,+$('#sF').value||3),maxTry:Math.max(1,+$('#sM2').value||3),
-    waFrom:$('#sWF').value.trim(),mailFrom:$('#sMF').value.trim(),waMode:$('#sWM').value,mail:$('#sM').value,cap:Math.max(5,+$('#sCap').value||40),brandName:$('#bN').value.trim(),primary,
+    waFrom:$('#sWF').value.trim(),mailFrom:$('#sMF').value.trim(),waMode:$('#sWM').value,mail:$('#sM').value,waSelf:!!($('#sWSelf')&&$('#sWSelf').checked),cap:Math.max(5,+$('#sCap').value||40),brandName:$('#bN').value.trim(),primary,
     api:{ver:$('#aV').value.trim()||'v26.0',pid:$('#aP').value.trim(),tpl:$('#aT').value.trim(),lang:$('#aL').value.trim()||'ar',params}};LS.set('watoken',$('#aK').value.trim())};
   $('#md').onclick=e=>{const tb=e.target.closest('[data-tab]'),rm=e.target.closest('[data-prm]');if(tb){collect();tab=tb.dataset.tab;draw()}if(rm){collect();params.splice(+rm.dataset.prm,1);draw()}};
   document.querySelectorAll('[data-pi]').forEach(s=>s.onchange=()=>{params[+s.dataset.pi]=s.value});
@@ -2086,7 +2114,8 @@ function fromSavedData(html){
 /* ---- a saved web page: the structure is in the DOM, not the text ---- */
 const BLK=/^(ADDRESS|ARTICLE|ASIDE|A|BR|BUTTON|DD|DIV|DL|DT|FIELDSET|FIGURE|FOOTER|FORM|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|PRE|SECTION|TABLE|TD|TH|TR|UL)$/;
 function elTxt(n){if(n.nodeType===3)return n.nodeValue.replace(/\s+/g,' ');if(n.nodeType!==1)return'';
-  let o='';for(const c of n.childNodes)o+=elTxt(c);return BLK.test(n.tagName)?'\n'+o+'\n':o}
+  let o='';for(const c of n.childNodes)o+=elTxt(c);
+  return BLK.test(n.tagName)?'\n'+o+'\n':(o?'\n'+o+'\n':o)}
 const elLines=n=>elTxt(n).split('\n').map(l=>cl(l).replace(/\s{2,}/g,' ').trim()).filter(Boolean);
 let bare=false;   // second pass: accept a lone number as the price
 const BARE=/^[0-9]{1,5}(?:[.,][0-9]{1,2})?$/;
@@ -2107,6 +2136,95 @@ function fromHtml(html,allowBare){bare=!!allowBare;
     const key=ls.join('|');if(seen.has(key))continue;seen.add(key);
     const p=block(ls.slice(-4).join('\n'));if(p&&p.name)out.push({...p,media:null,url:'',on:!!p.price})}
   return out}
+
+
+/* ---- grab from a live delivery page ----
+   A saved copy of these pages loses what matters: the price is an icon and the
+   name is repeated. Run this inside the page instead — there innerText is laid
+   out properly and the page's own data is still in memory. It only reads and
+   copies; it sends nothing anywhere. */
+function grabber(){
+  var out=[],seen={};
+  function S(v){return typeof v==='string'?v.trim():(v&&typeof v==='object'?String(v.ar||v.ar_SA||v.value||v.text||v.en||'').trim():'')}
+  function N(v){var n=typeof v==='number'?v:(typeof v==='string'&&/^[0-9.]+$/.test(v.trim())?parseFloat(v):NaN);return isFinite(n)?n:null}
+  function add(nm,ds,pr,cl,im){
+    if(!nm||pr==null||pr<=0)return;
+    nm=String(nm).replace(/\s+/g,' ').trim();
+    if(nm.length<2||nm.length>90)return;
+    var k=nm+'|'+pr; if(seen[k])return; seen[k]=1;
+    out.push({name:nm,desc:String(ds||'').replace(/\s+/g,' ').trim().slice(0,400),price:pr,cal:cl||null,img:im||''});
+  }
+  function walk(o,d){
+    if(!o||typeof o!=='object'||d>9)return;
+    if(Array.isArray(o)){for(var i=0;i<o.length;i++)walk(o[i],d+1);return}
+    var nm='',ds='',pr=null,cl=null,im='';
+    for(var k in o){ var v=o[k];
+      if(!nm&&/^(ar_?name|name_?ar|name|title|item_?name|product_?name|display_?name)$/i.test(k))nm=S(v);
+      else if(!ds&&/^(ar_?description|description_?ar|description|desc|details|subtitle)$/i.test(k))ds=S(v);
+      else if(pr==null&&/^(price|amount|unit_?price|base_?price|final_?price|cost)$/i.test(k)){var q=N(v&&typeof v==='object'?S(v):v);if(q!=null&&q>0&&q<100000)pr=q}
+      else if(cl==null&&/^(calorie|calories|kcal|energy)$/i.test(k)){var c=N(v);if(c!=null&&c>0&&c<20000)cl=c}
+      else if(!im&&/^(image|img|photo|picture|image_?url|img_?url|thumbnail)$/i.test(k)){var u=S(v);if(/^https?:/.test(u))im=u}
+    }
+    add(nm,ds,pr,cl,im);
+    for(var k2 in o)walk(o[k2],d+1);
+  }
+  try{ if(window.__NEXT_DATA__)walk(window.__NEXT_DATA__,0) }catch(e){}
+  try{ for(var g=0;g<document.scripts.length;g++){
+    var t=document.scripts[g].textContent||''; if(t.length<40)continue;
+    if(/json/i.test(document.scripts[g].type||'')){ try{walk(JSON.parse(t),0)}catch(e){} }
+    var re=/"(?:price|amount|final_?price|base_?price)"\s*:/g,m,guard=0;
+    while((m=re.exec(t))&&guard++<600){
+      var i=m.index; while(i>0&&t.charAt(i)!=='{')i--; if(t.charAt(i)!=='{')continue;
+      var dep=0,q2=false,es=false,end=-1;
+      for(var j=i;j<t.length&&j-i<20000;j++){var ch=t.charAt(j);
+        if(es){es=false;continue} if(ch==='\\'){es=true;continue}
+        if(ch==='"'){q2=!q2;continue} if(q2)continue;
+        if(ch==='{')dep++; else if(ch==='}'){dep--;if(!dep){end=j;break}}}
+      if(end<0)continue;
+      try{walk(JSON.parse(t.slice(i,end+1)),0)}catch(e){}
+      re.lastIndex=end;
+    }
+  } }catch(e){}
+  if(!out.length){
+    var PR=/^[0-9]{1,5}([.,][0-9]{1,2})?$/, CUR=/[0-9]\s*(ريال|ر\.?\s?س|SAR|SR)/i;
+    var all=[].slice.call(document.querySelectorAll('li,article,a,div'));
+    var cards=all.filter(function(el){
+      if(el.children.length<2||el.children.length>14)return false;
+      var tx=(el.innerText||'').trim(); if(tx.length<8||tx.length>500)return false;
+      var ls=tx.split('\n').map(function(x){return x.trim()}).filter(Boolean);
+      if(ls.length<2||ls.length>8)return false;
+      return ls.some(function(x){return PR.test(x)||CUR.test(x)});
+    });
+    cards=cards.filter(function(el){return !cards.some(function(o){return o!==el&&el.contains(o)})});
+    cards.forEach(function(el){
+      var ls=(el.innerText||'').split('\n').map(function(x){return x.trim()}).filter(Boolean);
+      var pi=-1; for(var i=0;i<ls.length;i++){ if(PR.test(ls[i])||CUR.test(ls[i])){pi=i;break} }
+      if(pi<0)return;
+      var pm=ls[pi].match(/[0-9]+([.,][0-9]+)?/); if(!pm)return;
+      var cm=(el.innerText||'').match(/([0-9]{2,5})\s*(سعرة|سعرات|kcal|cal)/i);
+      /* The name is a heading or a name-ish element, not just the first line:
+         the first line is usually a badge row ("#1 الأكثر مبيعًا"). */
+      var nm='';
+      var h=el.querySelector('h1,h2,h3,h4,h5,h6,[class*="name" i],[class*="title" i]');
+      if(h){var ht=(h.innerText||h.textContent||'').replace(/\s+/g,' ').trim();if(ht.length>1&&ht.length<90)nm=ht}
+      var skip={}; skip[ls[pi]]=1; if(nm)skip[nm]=1;
+      if(cm)for(var y=0;y<ls.length;y++)if(ls[y].indexOf(cm[0])>=0)skip[ls[y]]=1;
+      var rest=[]; for(var z=0;z<ls.length;z++){var L=ls[z];
+        if(skip[L]||L.length<3||/^(سعرة|سعرات|حرارية)$/.test(L))continue; rest.push(L)}
+      if(!nm){ /* no heading: take the longest line, badges are short */
+        var best=''; for(var w=0;w<rest.length;w++) if(rest[w].length>best.length&&rest[w].length<=90) best=rest[w];
+        nm=best; var r2=[]; for(var v=0;v<rest.length;v++) if(rest[v]!==nm) r2.push(rest[v]); rest=r2; }
+      var g2=el.querySelector('img');
+      add(nm,rest.join(' '),parseFloat(pm[0].replace(',','.')),cm?parseInt(cm[1],10):null,g2?g2.src:'');
+    });
+  }
+  var js=JSON.stringify(out);
+  function ok(){ alert('سحبت '+out.length+' منتج ونسختها.\n\nارجع لمُجهِّز المنيو ← «رابط توصيل» ← الصقها.') }
+  if(!out.length){ alert('ما لقيت منتجات في هذي الصفحة. انزل لين تظهر كل الأصناف وجرّب مرة ثانية.'); return }
+  try{ navigator.clipboard.writeText(js).then(ok,function(){window.prompt('انسخ هذا:',js)}) }
+  catch(e){ window.prompt('انسخ هذا:',js) }
+}
+const GRABURL='javascript:'+encodeURIComponent('('+grabber.toString()+')()');
 
 /* ---- state ---- */
 let items=[],blobs=new Map(),urls=new Map(),waMsgs=null,tblFmt='xlsx',imgFmt='jpg',brandKey='';
@@ -2283,7 +2401,20 @@ function wire(){if(wired)return;wired=true;
     const v=fromText(raw);load2(v,v.length?'طلع '+v.length+' منتج — راجعها.':'ما قدرت أفصل منتجات من النص.')};
   $('#miLinkGo').onclick=()=>{const v=($('#miLink').value||'').trim();
     if(!/^https?:\/\//i.test(v)){st('الرابط لازم يبدأ بـ https://','bad');return}
-    window.open(v,'_blank','noopener');st('فتحت الرابط. احفظ الصفحة ثم ارفعها في «ملف جاهز».')};
+    window.open(v,'_blank','noopener');st('فتحت الرابط. اضغط «اسحب المنيو» من المفضلة، وارجع والصق هنا.')};
+  $('#miGrabBtn').href=GRABURL;
+  $('#miGrabBtn').onclick=e=>{e.preventDefault();st('لا تضغطه هنا — اسحبه لشريط المفضلة، واضغطه وأنت في صفحة المتجر.','bad')};
+  $('#miGrabCopy').onclick=()=>{copy(GRABURL);st('نسخت الكود. الصقه كعنوان لمفضلة جديدة.')};
+  $('#miPasteGo').onclick=()=>{
+    const raw=($('#miPaste').value||'').trim();
+    if(!raw){st('الصق المنسوخ أول.','bad');return}
+    let arr;try{arr=JSON.parse(raw)}catch(e){st('المنسوخ مو مفهوم — تأكد إنك نسخت كل شي.','bad');return}
+    if(!Array.isArray(arr)||!arr.length){st('ما فيه منتجات في المنسوخ.','bad');return}
+    const v=arr.filter(x=>x&&x.name).map(x=>({name:cl(String(x.name)),desc:cl(String(x.desc||'')),
+      price:x.price==null?'':String(x.price),cal:x.cal==null?'':String(x.cal),
+      media:null,url:/^https?:/.test(x.img||'')?x.img:'',on:true}));
+    const pics=v.filter(x=>x.url).length;
+    load2(v,v.length?'طلع '+v.length+' منتج من الصفحة'+(pics?' · '+pics+' لها رابط صورة':'')+' — راجعها.':'ما فيه منتجات صالحة.')};
   $('#miAdd').onclick=()=>{items.push({name:'',desc:'',price:'',cal:'',media:null,on:true});list()};
   $('#miFetch').onclick=async()=>{
     const todo=items.filter(r=>r.url&&!r.media);
