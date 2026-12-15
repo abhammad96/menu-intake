@@ -798,6 +798,7 @@ select.f{border:1px solid var(--line);border-radius:11px;padding:8px 10px;backgr
           <select id="qType"><option value="">مطاعم وكافيهات</option><option value="مطعم">مطاعم فقط</option><option value="كافيه">كافيهات فقط</option></select>
           <select id="qDist"></select>
           <button class="btn go lg" id="goSession">ابدأ الجلسة ←</button>
+          <span id="waQuota" style="font-size:12.5px;opacity:.85;width:100%"></span>
         </div>
       </div>
       <div class="hstats" id="hstats"></div>
@@ -959,7 +960,7 @@ const OPEN=['contacted','replied','negotiation','onboarding'];
 const OLDMAP={interested:'replied',meeting:'negotiation'};
 const LOST=[['declined','رفض'],['noreply','لا يرد'],['invalid','رقم/بريد غير صالح'],['competitor','مرتبط بمنافس'],['notfit','غير مناسب'],['other','أخرى']];
 const LL=Object.fromEntries(LOST);
-const CH=[['wa','واتساب'],['email','إيميل'],['call','اتصال'],['visit','زيارة']];
+const CH=[['wa','واتساب'],['email','إيميل'],['call','اتصال'],['visit','زيارة'],['sms','SMS']];
 const CHL=Object.fromEntries(CH);
 const DISTRICTS="العليا السليمانية الملقا حطين الياسمين النرجس الصحافة العقيق الربيع الندى النخيل الغدير المروج المرسلات الورود الرحمانية الملز الروضة الريان السلي الفيحاء النسيم الحمراء القدس النهضة الخليج الروابي المونسية قرطبة اليرموك غرناطة إشبيلية المعيزلية الرمال الجنادرية السويدي العريجاء شبرا البديعة عرقة لبن ظهرة_لبن نمار الحزم الشفا العزيزية الدار_البيضاء المنصورة الشميسي الديرة المربع الوزارات الفوطة الناصرية أم_الحمام المعذر المحمدية الرائد التعاون المصيف الازدهار الواحة صلاح_الدين المغرزات الوادي الفلاح النفل العارض القيروان بنبان الخزامى الرفيعة السفارات طويق الحائر المصانع العود منفوحة الخالدية الفاخرية الجزيرة السعادة الندوة النظيم المنار الأندلس الفيصلية جرير الربوة الزهرة الصفا الدرعية الرحاب البيان المهدية ديراب العمارية".split(' ').map(s=>s.replace(/_/g,' ')).sort((a,b)=>a.localeCompare(b,'ar'));
 const DEF_TPL=[
@@ -1003,7 +1004,7 @@ Best regards,
 ];
 
 /* ================= state ================= */
-let settings={nameEn:'',titleEn:'Partnerships Manager',name:'',title:'مسؤول المبيعات',phone:'',mail:'gmail',goal:25,fu:3,maxTry:3,waFrom:'',mailFrom:'',waMode:'app',waSelf:false,remind:false,remindAt:9,cap:40,brandName:'نينجا',primary:'',api:{ver:'v26.0',pid:'',tpl:'',lang:'ar',params:['brand']},...LS.get('settings',{})};
+let settings={nameEn:'',titleEn:'Partnerships Manager',name:'',title:'مسؤول المبيعات',phone:'',mail:'gmail',goal:25,fu:3,maxTry:3,waFrom:'',mailFrom:'',waMode:'app',waSelf:false,waGuard:true,waDay:25,waWin:10,waGap:2,waRec:'',remind:false,remindAt:9,cap:40,brandName:'نينجا',primary:'',api:{ver:'v26.0',pid:'',tpl:'',lang:'ar',params:['brand']},...LS.get('settings',{})};
 let templates=LS.get('tpl',DEF_TPL);
 let meta=LS.get('meta',null);
 const DATA_VER='clean-2026-11-21';let dataVer='';
@@ -1102,8 +1103,73 @@ function fill(tpl,r){
   const G=['السلام عليكم ورحمة الله،','السلام عليكم،','حياكم الله،','أهلًا وسهلًا،'],g=G[parseInt(hash(r.key||r.name),36)%G.length];
   return tpl.replace(/\{تحية\}/g,g).replace(/\{البراند\}/g,r.name).replace(/\{الحي\}/g,d).replace(/\{في_الحي\}/g,d?` في حي ${d}`:'').replace(/\{النوع_ال\}/g,tAl).replace(/\{النوع\}/g,t)
    .replace(/\{my_name\}/g,settings.nameEn||settings.name||'[Your name]').replace(/\{my_title\}/g,settings.titleEn||'Partnerships Manager').replace(/\{type\}/g,t==='مطعم'?'restaurant':t==='كافيه'?'café':'business').replace(/\{in_district\}/g,d?` in ${d}, Riyadh`:' in Riyadh')
-   .replace(/\{اسمي\}/g,settings.name||'[اسمك]').replace(/\{مسماي\}/g,settings.title||'').replace(/\{جوالي\}/g,settings.phone||'');
+   .replace(/\{اسمي\}/g,settings.name||'[اسمك]').replace(/\{مسماي\}/g,settings.title||'').replace(/\{جوالي\}/g,settings.phone||'')
+   .replace(/\{رابط_واتسابي\}/g,inviteLink(r)).replace(/\{my_whatsapp\}/g,inviteLink(r));
 }
+
+/* ========== protecting the number ==========
+   WhatsApp restricts a number when people it messaged first report or block
+   it, and the risk climbs with how many unsaved numbers it opens in a burst.
+   So: messages to brands that have never replied are capped per day and per
+   part of the day, spaced out, and stopped entirely in recovery mode. Brands
+   that have replied are never limited — answering them is what keeps a number
+   healthy. The best chat is one the merchant starts, so every blocked send
+   offers an invitation that opens a chat to you instead. */
+const inviteLink=r=>{const me=normPhone(settings.waFrom||settings.phone||'');if(!me)return '';
+  return 'https://wa.me/'+me+'?text='+encodeURIComponent('السلام عليكم، معكم '+((r&&r.name)||'')+'. نبي نعرف أكثر عن الانضمام لـ'+(settings.brandName||'نينجا')+'.')};
+const smsText=r=>{const inv=inviteLink(r);
+  return 'السلام عليكم '+r.name+'، معك '+(settings.name?settings.name+' ':'')+'من '+(settings.brandName||'نينجا')+'. حاب أعرّفكم على الانضمام كشريك.'+(inv?' تقدرون تراسلوني واتساب مباشرة: '+inv:'')};
+const smsLink=r=>'sms:+'+r.phone+'?&body='+encodeURIComponent(smsText(r));
+const replied=r=>logs(r).some(l=>l.k==='in');
+const WN=['الصباح','الظهر','العصر'];
+const winOf=t=>{const h=new Date(t).getHours();return h<12?0:h<15?1:2};
+function waNewEvents(){const td=today(),out=[];
+  for(const k in meta){const L=(meta[k]&&meta[k].log)||[];
+    for(const l of L)if(l.k==='out'&&l.ch==='wa'&&dayOf(l.t)===td&&!L.some(x=>x.k==='in'&&x.t<l.t))out.push(l.t)}
+  return out.sort((a,b)=>a-b)}
+const mmss=ms=>{const s=Math.ceil(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+function waGate(r){
+  if(settings.waGuard===false||(r&&replied(r)))return{ok:true};
+  const day=+settings.waDay||25,win=+settings.waWin||10,gap=+settings.waGap||0;
+  if(settings.waRec&&today()<=settings.waRec)
+    return{ok:false,why:'🩹 وضع التعافي لين '+fmtD(settings.waRec)+': لا تراسل أرقام ما ردّت عليك. ردّ بس على اللي يراسلونك وعملائك القدامى.'};
+  const ev=waNewEvents(),w=winOf(Date.now());
+  if(ev.length>=day)return{ok:false,why:'خلصت حصة اليوم: '+day+' رسالة لأرقام ما ردّت. كمّل بكرة.'};
+  const inW=ev.filter(t=>winOf(t)===w).length;
+  if(inW>=win)return{ok:false,why:'خلصت حصة '+WN[w]+' ('+win+'). '+(w===0?'الحصة الجاية الساعة 12 الظهر.':w===1?'الحصة الجاية الساعة 3 العصر.':'كمّل بكرة.')};
+  const last=ev[ev.length-1];
+  if(last&&gap){const left=gap*60000-(Date.now()-last);if(left>0)return{ok:false,wait:left,why:'⏳ انتظر '+mmss(left)+' — تفريق الرسائل يقلّل الخطر.'}}
+  return{ok:true,left:day-ev.length,winLeft:win-inW};
+}
+function waQuota(){if(settings.waGuard===false)return '';
+  if(settings.waRec&&today()<=settings.waRec)return '🩹 وضع التعافي لين '+fmtD(settings.waRec);
+  const ev=waNewEvents(),w=winOf(Date.now());
+  return '🛡️ واتساب لأرقام جديدة: '+ev.length+'/'+(+settings.waDay||25)+' اليوم · '+WN[w]+' '+ev.filter(t=>winOf(t)===w).length+'/'+(+settings.waWin||10)}
+/* Applied to every WhatsApp send button after its link is built. */
+function waGuardBtn(btn,r){
+  if(!btn||!btn.isConnected)return;
+  clearTimeout(btn._gt);
+  const g=waGate(r),row=btn.closest('.actrow')||btn.parentElement;
+  btn.classList.toggle('off',!g.ok);
+  let n=row.nextElementSibling&&row.nextElementSibling.classList.contains('wa-guard')?row.nextElementSibling:null;
+  if(g.ok){if(n)n.remove();return}
+  if(!n){n=document.createElement('div');n.className='note-gap wa-guard';n.style.marginTop='10px';row.after(n)}
+  const inv=inviteLink(r);
+  n.innerHTML='<b>'+esc(g.why)+'</b><div style="margin-top:6px;font-size:12.5px">الأفضل: خلّ التاجر هو اللي يراسلك.</div>'+
+    '<div class="actrow" style="margin-top:8px;flex-wrap:wrap">'+
+    (r.phone?'<a class="btn sm" data-g="sms" href="'+esc(smsLink(r))+'">📩 دعوة SMS فيها رابط واتسابك</a>':'')+
+    '<button class="btn sm" data-g="mail">📧 إيميل بدالها</button>'+
+    (inv?'<button class="btn sm" data-g="copy">📋 انسخ رابط واتسابك</button>':'<span style="font-size:12px">حط رقمك في ⚙️ الإرسال عشان تطلع روابط الدعوة</span>')+'</div>';
+  n.onclick=e=>{const b=e.target.closest('[data-g]');if(!b)return;
+    if(b.dataset.g==='sms'){contact(r,'sms',{silent:true});toast('سجّلت دعوة SMS لـ'+r.name.slice(0,20))}
+    else if(b.dataset.g==='mail'){e.preventDefault();closeM();compose(r,'email')}
+    else if(b.dataset.g==='copy'){e.preventDefault();copy(inv)}};
+  if(g.wait)btn._gt=setTimeout(()=>waGuardBtn(btn,r),Math.min(g.wait,1000));
+}
+/* A disabled send can still be "clicked" by a keyboard shortcut. */
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a.btn.off');
+  if(a){e.preventDefault();e.stopImmediatePropagation()}},true);
+
 const waTo=(ph,txt)=>settings.waMode==='web'?`https://web.whatsapp.com/send?phone=${ph}&text=${encodeURIComponent(txt)}`:`https://wa.me/${ph}?text=${encodeURIComponent(txt)}`;
 /* Safe mode: the button opens YOUR OWN chat with the brand's details and a
    link to its chat, so you open the merchant's chat yourself, one at a time,
@@ -1267,6 +1333,7 @@ function renderToday(){
   const du=dueList();$('#dueCount').textContent=du.length?du.length+' مهمة':'';
   $('#dueBadge').style.display=du.length?'':'none';$('#dueBadge').textContent=du.length;
   appBadge(du.length);
+  if($('#waQuota'))$('#waQuota').textContent=waQuota();
   $('#dueList').innerHTML=du.length?du.slice(0,10).map(r=>{const m=M(r),od=daysBetween(m.nx,today()),t=tries(r);
     return `<div class="item" data-k="${r.key}"><div class="t"><b dir="auto">${esc(r.name)}</b><span>${sgTag(r)} ${od>0?`<span class="over">متأخرة ${dN(od)}</span>`:'مستحقة اليوم'} · ${t} محاولة${m.note?' · '+esc(m.note.slice(0,40)):''}</span></div>
      <div class="mini">${canWa(r)?`<button class="w" data-a="fu">متابعة</button>`:r.phone?`<a href="tel:+${r.phone}" data-a="call">اتصال</a>`:''}<button class="g" data-a="reply">ردّ ✓</button><button data-a="snooze">بكرة</button>${t>=settings.maxTry?'<button data-a="noreply">لا يرد ✗</button>':''}</div></div>`}).join('')+(du.length>10?`<div class="note">+${du.length-10} مهمة أخرى — شوفها في «المتابعة»</div>`:'')
@@ -1306,7 +1373,7 @@ function session(list){
       <div class="actrow" style="margin-top:10px"><a class="btn ${ch==='wa'?'wa':'mail'} lg" id="fGo" target="${ch==='wa'?WT:MT}" rel="noopener">${ch==='wa'?I.wa+' إرسال عبر واتساب':I.mail+' فتح الإيميل'}<span class="kbd">Enter</span></a></div>
       <div class="outcome" id="fOut"><p>رجعت؟ وش صار؟</p><div class="actrow"><button class="btn primary lg" id="oSent">✓ أرسلت <span class="kbd" style="color:#dfe">1</span></button>${ch==='wa'?'<button class="btn lg" id="oNo">ما عليه واتساب <span class="kbd">2</span></button>':''}</div></div>
       <div class="actrow" style="margin-top:8px"><button class="btn" id="fSkip">تخطّي <span class="kbd">S</span></button><button class="btn" id="fCopy">نسخ</button></div>`);
-    const u=()=>{$('#fGo').href=ch==='wa'?waLink(r,$('#fB').value):mailLink({to:email(r),su:$('#fS').value,body:$('#fB').value})};u();
+    const u=()=>{$('#fGo').href=ch==='wa'?waLink(r,$('#fB').value):mailLink({to:email(r),su:$('#fS').value,body:$('#fB').value});if(ch==='wa')waGuardBtn($('#fGo'),r)};u();
     $('#fB').oninput=u;if($('#fS'))$('#fS').oninput=u;
     $('#fT').onchange=()=>{tid=$('#fT').value;draw()};
     $('#fGo').addEventListener('click',()=>{$('#fOut').classList.add('show');$('#oSent').focus()});
@@ -1450,6 +1517,7 @@ function drawer(r){
         <button class="btn wa ${canWa(r)?'':'off'}" data-x="wa">${I.wa} واتساب</button>
         <button class="btn mail" data-x="email">${I.mail} إيميل</button>
         <a class="btn ${r.phone?'':'off'}" href="tel:+${r.phone}" data-x="call">${I.call} اتصال</a>
+        ${r.phone?`<a class="btn" href="${esc(smsLink(r))}" data-x="sms">📩 دعوة SMS</a>`:''}
         <button class="btn primary" data-x="reply">💬 سجّل ردّ</button>
       </div>
       <div class="sec"><b>المتابعة القادمة</b><div class="qd"><input type="date" id="dNx" value="${m.nx||''}"><button class="btn sm" data-nx="1">بكرة</button><button class="btn sm" data-nx="3">+3 أيام</button><button class="btn sm" data-nx="7">أسبوع</button><button class="btn sm" data-nx="0">بدون</button></div></div>
@@ -1463,7 +1531,7 @@ function drawer(r){
     $('#md').onclick=e=>{const st=e.target.closest('[data-st]'),x=e.target.closest('[data-x]'),nx=e.target.closest('[data-nx]');
       if(st){const v=st.dataset.st;if(v==='lost')return lostSheet(r,draw);setStage(r,v,{resetNx:true});return draw()}
       if(nx){const n=+nx.dataset.nx;upd(r,{nx:n?day(n):undefined});return draw()}
-      if(x){const a=x.dataset.x;if(a==='call'){contact(r,'call');return}if(a==='reply')return replySheet(r,draw);
+      if(x){const a=x.dataset.x;if(a==='call'){contact(r,'call');return}if(a==='sms'){contact(r,'sms');return}if(a==='reply')return replySheet(r,draw);
         if(a==='menu'){closeM();MENU.openFor(r.key);return}
         return compose(r,a)}};
     $('#dNx').onchange=e=>{upd(r,{nx:e.target.value||undefined})};
@@ -1482,12 +1550,19 @@ function compose(r,ch,tid){
       <div class="fld"><label>القالب</label><select id="cT">${templates.filter(x=>x.ch===ch).map(x=>`<option value="${x.id}" ${x.id===t.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
       ${ch==='email'?`<div class="grid2"><div class="fld"><label>البريد</label><input id="cE" type="email" dir="ltr" value="${esc(e)}" placeholder="info@brand.com"></div><div class="fld"><label>الموضوع</label><input id="cS" value="${esc(fill(t.subject,r))}"></div></div>`:''}
       <div class="fld"><label>الرسالة</label><textarea id="cB">${esc(fill(t.body,r))}</textarea></div>
+      ${ch==='email'&&inviteLink(r)?`<label class="btn sm" style="gap:7px;margin-bottom:10px"><input type="checkbox" id="cInv" class="chk" style="width:16px;height:16px"> 📲 أضف رابط واتسابي — عشان التاجر يراسلك هو</label>`:''}
       <div class="actrow"><a class="btn ${ch==='wa'?'wa':'mail'} lg" id="go" target="${ch==='wa'?WT:MT}" rel="noopener">${ch==='wa'?I.wa+(waSelfOn()?' أرسل لنفسي':' افتح واتساب'):I.mail+' افتح الإيميل'}</a><button class="btn lg" id="cp">نسخ</button></div>
       <p class="note">بعد الضغط ينتقل البراند تلقائيًا إلى «المتابعة» ويُجدول له موعد متابعة.</p>`);
-    const u=()=>{const go=$('#go'),b=$('#cB').value;if(ch==='wa')go.href=waLink(r,b);else{const to=$('#cE').value.trim();go.href=mailLink({to,su:$('#cS').value,body:b});go.classList.toggle('off',!to)}};u();
+    const u=()=>{const go=$('#go'),b=$('#cB').value;if(ch==='wa'){go.href=waLink(r,b);waGuardBtn(go,r)}else{const to=$('#cE').value.trim();go.href=mailLink({to,su:$('#cS').value,body:b});go.classList.toggle('off',!to)}};u();
     ['cB','cS','cE'].forEach(id=>{const el=$('#'+id);if(el)el.oninput=u});
     if($('#cE'))$('#cE').onchange=()=>upd(r,{email:$('#cE').value.trim()});
     $('#cT').onchange=()=>{t=templates.find(x=>x.id===$('#cT').value);draw()};
+    if($('#cInv')){const LINE='You can also reach me directly on WhatsApp: '+inviteLink(r);
+      $('#cInv').onchange=e=>{let b=$('#cB').value;
+        if(e.target.checked){if(!b.includes(LINE)){const k=b.search(/\n\s*Best regards/i);b=k>=0?b.slice(0,k)+'\n\n'+LINE+b.slice(k):b+'\n\n'+LINE}}
+        else b=b.replace('\n\n'+LINE,'').replace(LINE,'');
+        $('#cB').value=b;u()};
+      if(settings.waGuard!==false){$('#cInv').checked=true;$('#cInv').onchange({target:$('#cInv')})}}
     $('#cWa').onclick=()=>{if(canWa(r)){ch='wa';t=templates.find(x=>x.ch==='wa');draw()}};
     $('#cEm').onclick=()=>{ch='email';t=templates.find(x=>x.ch==='email');draw()};
     $('#cp').onclick=()=>copy(($('#cS')?$('#cS').value+'\n\n':'')+$('#cB').value);
@@ -1563,7 +1638,7 @@ function bulkSend(src,ch){
         <textarea class="msg" id="qB" style="min-height:130px">${esc(body)}</textarea>
         <div class="actrow" style="margin-top:10px"><a class="btn ${ch==='wa'?'wa':'mail'} lg" id="qGo" target="${ch==='wa'?WT:MT}" rel="noopener" style="flex:3">${ch==='wa'?I.wa:I.mail} أرسل وانتقل للتالي <span class="kbd">Enter</span></a><button class="btn lg" id="qSkip">تخطّي</button></div>
         <p class="note">${i>0?`<a href="#" id="qUndo" style="color:var(--accent)">↶ تراجع عن السابق (${esc(list[i-1].name.slice(0,25))})</a>`:''}</p>`);
-      const u=()=>{$('#qGo').href=ch==='wa'?waLink(r,$('#qB').value):mailLink({to:email(r),su:$('#qS').value,body:$('#qB').value})};u();
+      const u=()=>{$('#qGo').href=ch==='wa'?waLink(r,$('#qB').value):mailLink({to:email(r),su:$('#qS').value,body:$('#qB').value});if(ch==='wa')waGuardBtn($('#qGo'),r)};u();
       $('#qB').oninput=u;if($('#qS'))$('#qS').oninput=u;
       $('#qGo').addEventListener('click',()=>{const prev={stage:stage(r),nx:M(r).nx,f:M(r).f,len:logs(r).length};list[i]._prev=prev;contact(r,ch,{silent:true});done++;i++;setTimeout(draw,250)});
       $('#qSkip').onclick=()=>{list[i]._prev=null;i++;draw()};
@@ -1597,7 +1672,7 @@ function rangeLabel(mode,{s,e}){const a=new Date(s),b=new Date(e);return mode===
 function reportData(mode,off){
   const R=range(mode,off),inR=t=>{const d=dayOf(t);return d>=R.s&&d<=R.e};
   const days=[];for(let d=new Date(R.s);ds(d)<=R.e;d.setDate(d.getDate()+1))days.push(ds(d));
-  const perDay=Object.fromEntries(days.map(d=>[d,0])),byCh={wa:0,email:0,call:0,visit:0},inCh={wa:0,email:0,call:0,visit:0};
+  const perDay=Object.fromEntries(days.map(d=>[d,0])),byCh={wa:0,email:0,call:0,visit:0,sms:0},inCh={wa:0,email:0,call:0,visit:0,sms:0};
   let out=0;const newC=[],repSet=new Set(),won=[],lost={},adv={replied:0,negotiation:0,onboarding:0,joined:0};
   rows.forEach(r=>{const m=M(r);if(!m.log)return;let replied=false;
     m.log.forEach(l=>{if(!inR(l.t))return;
@@ -1663,7 +1738,7 @@ function reportPagesHTML(mode,off){
   const dl=(a,b)=>{if(typeof a!=='number'||b==null)return '';if(!b)return a?'<span class="up">جديد</span>':'';const d=Math.round((a-b)/b*100);return d?`<span class="${d>0?'up':'dn'}">${d>0?'▲':'▼'} ${Math.abs(d)}%</span>`:'<span class="eq">= بدون تغيير</span>'};
   const kp=[['تواصل صادر',D.out,P.out],['براندات جديدة',D.newC,P.newC],['ردود مستلمة',D.replies,P.replies],['نسبة الرد',D.replyRate==null?'—':D.replyRate+'%',null],['دخلوا التفاوض',D.adv.negotiation,P.adv.negotiation],['بدأوا التسجيل',D.adv.onboarding,P.adv.onboarding],['انضموا',D.won.length,P.won.length],['متوسط مدة الإغلاق',D.avgClose==null?'—':dN(D.avgClose),null]];
   const inDays=Object.fromEntries(D.days.map(d=>[d,0]));rows.forEach(r=>(M(r).log||[]).forEach(l=>{if(l.k==='in'){const d=dayOf(l.t);if(d in inDays)inDays[d]++}}));
-  const chItems=CH.map(([k,l],i)=>({l,v:D.byCh[k]||0,c:['#16A34A','#2563EB','#D97706','#7C3AED'][i]}));
+  const chItems=CH.map(([k,l],i)=>({l,v:D.byCh[k]||0,c:['#16A34A','#2563EB','#D97706','#7C3AED','#DB2777'][i]}));
   const openItems=D.open.map(([s,n])=>({l:SL[s],v:n,c:SC[s]}));
   const lostItems=Object.entries(D.lost).map(([k,v],i)=>({l:LL[k]||k,v,c:['#B42318','#E11D48','#9F1239','#F97316','#78716C','#A8A29E'][i%6]}));
   const fb=D.funnel[0][1]||1;
@@ -1809,6 +1884,18 @@ function settingsM(tab='me'){
         <span style="font-size:12.5px;color:#0E7A3E">بدل ما تنفتح محادثة البراند مباشرة، تنفتح محادثتك أنت وفيها اسم البراند ورابط محادثته والرسالة الجاهزة. تفتح الرابط من جوالك بنفسك.<br>
         يخلّي فتح المحادثات الجديدة أبطأ وبإرادتك، وهذا يقلّل احتمال التقييد — لكنه <b>ما يمنعه</b>: التقييد يجي من كثرة مراسلة أرقام غير محفوظة بسرعة.</span></span>
       </label></div>
+    <div class="fld" style="background:#FEF4E6;border:1px solid #F6D9AE;border-radius:12px;padding:10px 12px">
+      <label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin:0"><input type="checkbox" class="chk" id="sWG" ${settings.waGuard!==false?'checked':''}>
+        <b>🛡️ حماية الرقم من التقييد</b></label>
+      <div style="font-size:12.5px;color:#7A4A0E;margin:6px 0 8px">يحدّ الرسائل للتجّار اللي <b>ما ردّوا عليك</b>. اللي ردّوا ما ينحسبون ولا ينمنعون. لما توصل الحد، الزر يقفل ويعطيك بدائل تخلّي التاجر يراسلك هو.</div>
+      <div class="grid2">
+        <div class="fld" style="margin:0"><label>الحد اليومي</label><input id="sWD" type="number" min="1" value="${+settings.waDay||25}"></div>
+        <div class="fld" style="margin:0"><label>حد كل فترة (صباح · ظهر · عصر)</label><input id="sWW" type="number" min="1" value="${+settings.waWin||10}"></div>
+        <div class="fld" style="margin:0"><label>أقل فاصل بين رسالتين (دقائق)</label><input id="sWP" type="number" min="0" value="${settings.waGap==null?2:+settings.waGap}"></div>
+        <div class="fld" style="margin:0"><label>🩹 وضع التعافي لين</label><input id="sWR" type="date" value="${esc(settings.waRec||'')}"></div>
+      </div>
+      <div style="font-size:12px;color:#7A4A0E;margin-top:6px">وضع التعافي: بعد ما يُفك التقييد، لا رسائل لأرقام جديدة إطلاقًا لين التاريخ — ردود بس. خلّه أسبوع.</div>
+    </div>
     <div class="grid2"><div class="fld"><label>رقم الواتساب اللي ترسل منه</label><input id="sWF" dir="ltr" value="${esc(settings.waFrom)}" placeholder="05XXXXXXXX"></div>
     <div class="fld"><label>البريد اللي ترسل منه</label><input id="sMF" dir="ltr" type="email" value="${esc(settings.mailFrom)}" placeholder="name@company.com"></div></div>
     <div class="grid2"><div class="fld"><label>فتح واتساب عبر</label><select id="sWM"><option value="app">تطبيق واتساب</option><option value="web">واتساب ويب (المتصفح)</option></select></div>
@@ -1840,7 +1927,7 @@ function settingsM(tab='me'){
   if($('#sRem'))$('#sRem').onchange=async e=>{if(e.target.checked&&!(await askNotif()))e.target.checked=false};
   if($('#sRemTry'))$('#sRemTry').onclick=async()=>{if(await askNotif()){const was=settings.remind;settings.remind=true;remindCheck(true);settings.remind=was}};
   const collect=()=>{settings={...settings,nameEn:$('#sNE').value.trim(),titleEn:$('#sTE').value.trim(),name:$('#sN').value.trim(),title:$('#sT').value.trim(),phone:$('#sP').value.trim(),goal:Math.max(1,+$('#sG').value||25),fu:Math.max(1,+$('#sF').value||3),remind:!!($('#sRem')&&$('#sRem').checked),remindAt:+(($('#sRemAt')&&$('#sRemAt').value)||9),maxTry:Math.max(1,+$('#sM2').value||3),
-    waFrom:$('#sWF').value.trim(),mailFrom:$('#sMF').value.trim(),waMode:$('#sWM').value,mail:$('#sM').value,waSelf:!!($('#sWSelf')&&$('#sWSelf').checked),cap:Math.max(5,+$('#sCap').value||40),brandName:$('#bN').value.trim(),primary,
+    waFrom:$('#sWF').value.trim(),mailFrom:$('#sMF').value.trim(),waMode:$('#sWM').value,mail:$('#sM').value,waSelf:!!($('#sWSelf')&&$('#sWSelf').checked),waGuard:!!($('#sWG')&&$('#sWG').checked),waDay:Math.max(1,+(($('#sWD')||{}).value)||25),waWin:Math.max(1,+(($('#sWW')||{}).value)||10),waGap:Math.max(0,+(($('#sWP')||{}).value)||0),waRec:(($('#sWR')||{}).value)||'',cap:Math.max(5,+$('#sCap').value||40),brandName:$('#bN').value.trim(),primary,
     api:{ver:$('#aV').value.trim()||'v26.0',pid:$('#aP').value.trim(),tpl:$('#aT').value.trim(),lang:$('#aL').value.trim()||'ar',params}};LS.set('watoken',$('#aK').value.trim())};
   $('#md').onclick=e=>{const tb=e.target.closest('[data-tab]'),rm=e.target.closest('[data-prm]');if(tb){collect();tab=tb.dataset.tab;draw()}if(rm){collect();params.splice(+rm.dataset.prm,1);draw()}};
   document.querySelectorAll('[data-pi]').forEach(s=>s.onchange=()=>{params[+s.dataset.pi]=s.value});
