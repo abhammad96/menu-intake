@@ -1118,7 +1118,7 @@ function fill(tpl,r){
 const inviteLink=r=>{const me=normPhone(settings.waFrom||settings.phone||'');if(!me)return '';
   return 'https://wa.me/'+me+'?text='+encodeURIComponent('السلام عليكم، معكم '+((r&&r.name)||'')+'. نبي نعرف أكثر عن الانضمام لـ'+(settings.brandName||'نينجا')+'.')};
 const smsText=r=>{const inv=inviteLink(r);
-  return 'السلام عليكم '+r.name+'، معك '+(settings.name?settings.name+' ':'')+'من '+(settings.brandName||'نينجا')+'. حاب أعرّفكم على الانضمام كشريك.'+(inv?' تقدرون تراسلوني واتساب مباشرة: '+inv:'')};
+  return 'السلام عليكم '+r.name+'، معك '+(settings.name?settings.name+' ':'')+'من '+(settings.brandName||'نينجا')+'. حاب أعرّفكم على الانضمام كشريك.'+(inv?' تقدرون تراسلوني واتساب مباشرة: '+inv+' — واحفظوا رقمي عشان توصلكم التحديثات.':'')};
 const smsLink=r=>'sms:+'+r.phone+'?&body='+encodeURIComponent(smsText(r));
 const replied=r=>logs(r).some(l=>l.k==='in');
 const WN=['الصباح','الظهر','العصر'];
@@ -1141,10 +1141,16 @@ function waGate(r){
   if(last&&gap){const left=gap*60000-(Date.now()-last);if(left>0)return{ok:false,wait:left,why:'⏳ انتظر '+mmss(left)+' — تفريق الرسائل يقلّل الخطر.'}}
   return{ok:true,left:day-ev.length,winLeft:win-inW};
 }
-function waQuota(){if(settings.waGuard===false)return '';
-  if(settings.waRec&&today()<=settings.waRec)return '🩹 وضع التعافي لين '+fmtD(settings.waRec);
+function waLeft(){if(settings.waGuard===false)return Infinity;
+  if(settings.waRec&&today()<=settings.waRec)return 0;
   const ev=waNewEvents(),w=winOf(Date.now());
-  return '🛡️ واتساب لأرقام جديدة: '+ev.length+'/'+(+settings.waDay||25)+' اليوم · '+WN[w]+' '+ev.filter(t=>winOf(t)===w).length+'/'+(+settings.waWin||10)}
+  return Math.max(0,Math.min((+settings.waDay||25)-ev.length,(+settings.waWin||10)-ev.filter(t=>winOf(t)===w).length))}
+/* Today's plan: the three parts of the day, the current one marked. */
+function waQuota(){if(settings.waGuard===false)return '';
+  if(settings.waRec&&today()<=settings.waRec)return '🩹 وضع التعافي لين '+fmtD(settings.waRec)+' — ردود بس';
+  const ev=waNewEvents(),w=winOf(Date.now()),win=+settings.waWin||10;
+  return '🛡️ واتساب لأرقام جديدة: '+ev.length+'/'+(+settings.waDay||25)+' اليوم — '+
+    [0,1,2].map(i=>(i===w?'▶ ':'')+WN[i]+' '+ev.filter(t=>winOf(t)===i).length+'/'+win).join(' · ')}
 /* Applied to every WhatsApp send button after its link is built. */
 function waGuardBtn(btn,r){
   if(!btn||!btn.isConnected)return;
@@ -1355,7 +1361,14 @@ function todayClick(e){const it=e.target.closest('.item');if(!it)return;const r=
   refreshLight()}
 $('#dueList').onclick=todayClick;$('#hotList').onclick=todayClick;
 ['#qType','#qDist'].forEach(s=>$(s).onchange=renderToday);
-$('#goSession').onclick=()=>session(queue().slice(0,+settings.goal||25));
+$('#goSession').onclick=()=>{
+  const goal=+settings.goal||25,cap=waLeft();let left=cap,skipped=0;const out=[];
+  for(const r of queue()){if(out.length>=goal)break;
+    if(canWa(r)&&!replied(r)){if(left<=0){skipped++;continue}left--}
+    out.push(r)}
+  if(!out.length)return toast(cap===0?'خلصت حصة واتساب الحالية — الحصة الجاية بعدين، أو ابدأ بالإيميل':'لا يوجد براندات للتواصل');
+  if(cap!==Infinity)toast('هالجلسة '+out.length+' براند'+(skipped?' — وقفت عند حصة واتساب ('+cap+')':''));
+  session(out)};
 
 /* ================= SESSION ================= */
 function session(list){
@@ -1892,7 +1905,7 @@ function settingsM(tab='me'){
         <div class="fld" style="margin:0"><label>الحد اليومي</label><input id="sWD" type="number" min="1" value="${+settings.waDay||25}"></div>
         <div class="fld" style="margin:0"><label>حد كل فترة (صباح · ظهر · عصر)</label><input id="sWW" type="number" min="1" value="${+settings.waWin||10}"></div>
         <div class="fld" style="margin:0"><label>أقل فاصل بين رسالتين (دقائق)</label><input id="sWP" type="number" min="0" value="${settings.waGap==null?2:+settings.waGap}"></div>
-        <div class="fld" style="margin:0"><label>🩹 وضع التعافي لين</label><input id="sWR" type="date" value="${esc(settings.waRec||'')}"></div>
+        <div class="fld" style="margin:0"><label>🩹 وضع التعافي لين</label><div style="display:flex;gap:6px"><input id="sWR" type="date" value="${esc(settings.waRec||'')}"><button type="button" class="btn sm" id="sWR7" style="white-space:nowrap">انفك التقييد اليوم ← أسبوع</button></div></div>
       </div>
       <div style="font-size:12px;color:#7A4A0E;margin-top:6px">وضع التعافي: بعد ما يُفك التقييد، لا رسائل لأرقام جديدة إطلاقًا لين التاريخ — ردود بس. خلّه أسبوع.</div>
     </div>
@@ -1924,6 +1937,7 @@ function settingsM(tab='me'){
     if(Notification.permission==='granted')return true;
     if(Notification.permission==='denied'){toast('الإشعارات ممنوعة — فعّلها من قفل العنوان 🔒 في المتصفح');return false}
     return (await Notification.requestPermission())==='granted'};
+  if($('#sWR7'))$('#sWR7').onclick=()=>{$('#sWR').value=day(7);toast('وضع التعافي لين '+fmtD(day(7))+' — احفظ الإعدادات')};
   if($('#sRem'))$('#sRem').onchange=async e=>{if(e.target.checked&&!(await askNotif()))e.target.checked=false};
   if($('#sRemTry'))$('#sRemTry').onclick=async()=>{if(await askNotif()){const was=settings.remind;settings.remind=true;remindCheck(true);settings.remind=was}};
   const collect=()=>{settings={...settings,nameEn:$('#sNE').value.trim(),titleEn:$('#sTE').value.trim(),name:$('#sN').value.trim(),title:$('#sT').value.trim(),phone:$('#sP').value.trim(),goal:Math.max(1,+$('#sG').value||25),fu:Math.max(1,+$('#sF').value||3),remind:!!($('#sRem')&&$('#sRem').checked),remindAt:+(($('#sRemAt')&&$('#sRemAt').value)||9),maxTry:Math.max(1,+$('#sM2').value||3),
