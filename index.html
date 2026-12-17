@@ -960,7 +960,7 @@ const OPEN=['contacted','replied','negotiation','onboarding'];
 const OLDMAP={interested:'replied',meeting:'negotiation'};
 const LOST=[['declined','رفض'],['noreply','لا يرد'],['invalid','رقم/بريد غير صالح'],['competitor','مرتبط بمنافس'],['notfit','غير مناسب'],['other','أخرى']];
 const LL=Object.fromEntries(LOST);
-const CH=[['wa','واتساب'],['email','إيميل'],['call','اتصال'],['visit','زيارة'],['sms','SMS']];
+const CH=[['wa','واتساب'],['email','إيميل'],['call','اتصال'],['visit','زيارة'],['sms','SMS'],['ig','انستقرام']];
 const CHL=Object.fromEntries(CH);
 const DISTRICTS="العليا السليمانية الملقا حطين الياسمين النرجس الصحافة العقيق الربيع الندى النخيل الغدير المروج المرسلات الورود الرحمانية الملز الروضة الريان السلي الفيحاء النسيم الحمراء القدس النهضة الخليج الروابي المونسية قرطبة اليرموك غرناطة إشبيلية المعيزلية الرمال الجنادرية السويدي العريجاء شبرا البديعة عرقة لبن ظهرة_لبن نمار الحزم الشفا العزيزية الدار_البيضاء المنصورة الشميسي الديرة المربع الوزارات الفوطة الناصرية أم_الحمام المعذر المحمدية الرائد التعاون المصيف الازدهار الواحة صلاح_الدين المغرزات الوادي الفلاح النفل العارض القيروان بنبان الخزامى الرفيعة السفارات طويق الحائر المصانع العود منفوحة الخالدية الفاخرية الجزيرة السعادة الندوة النظيم المنار الأندلس الفيصلية جرير الربوة الزهرة الصفا الدرعية الرحاب البيان المهدية ديراب العمارية".split(' ').map(s=>s.replace(/_/g,' ')).sort((a,b)=>a.localeCompare(b,'ar'));
 const DEF_TPL=[
@@ -1164,10 +1164,12 @@ function waGuardBtn(btn,r){
   n.innerHTML='<b>'+esc(g.why)+'</b><div style="margin-top:6px;font-size:12.5px">الأفضل: خلّ التاجر هو اللي يراسلك.</div>'+
     '<div class="actrow" style="margin-top:8px;flex-wrap:wrap">'+
     (r.phone?'<a class="btn sm" data-g="sms" href="'+esc(smsLink(r))+'">📩 دعوة SMS فيها رابط واتسابك</a>':'')+
+    (r.ig?'<a class="btn sm" data-g="ig" target="_blank" rel="noopener" href="'+esc(igDm(r))+'">📷 رسالة انستقرام</a>':'')+
     '<button class="btn sm" data-g="mail">📧 إيميل بدالها</button>'+
     (inv?'<button class="btn sm" data-g="copy">📋 انسخ رابط واتسابك</button>':'<span style="font-size:12px">حط رقمك في ⚙️ الإرسال عشان تطلع روابط الدعوة</span>')+'</div>';
   n.onclick=e=>{const b=e.target.closest('[data-g]');if(!b)return;
     if(b.dataset.g==='sms'){contact(r,'sms',{silent:true});toast('سجّلت دعوة SMS لـ'+r.name.slice(0,20))}
+    else if(b.dataset.g==='ig'){contact(r,'ig',{silent:true});toast('سجّلت رسالة انستقرام لـ'+r.name.slice(0,20))}
     else if(b.dataset.g==='mail'){e.preventDefault();closeM();compose(r,'email')}
     else if(b.dataset.g==='copy'){e.preventDefault();copy(inv)}};
   if(g.wait)btn._gt=setTimeout(()=>waGuardBtn(btn,r),Math.min(g.wait,1000));
@@ -1300,16 +1302,25 @@ function replySheet(r,after){
 }
 
 /* ================= data ================= */
+/* Instagram arrives as @name, a bare name or a profile link; keep the handle. */
+function igHandle(v){v=String(v||'').trim();if(!v)return '';
+  const m=v.match(/instagram\.com\/([A-Za-z0-9._]+)/i);if(m)v=m[1];
+  v=v.replace(/^@/,'').replace(/[/?].*$/,'');return /^[A-Za-z0-9._]{1,40}$/.test(v)?v:''}
+function webUrl(v){v=String(v||'').trim();if(!v||/\s/.test(v))return '';
+  if(!/^https?:\/\//i.test(v))v='https://'+v;return /^https?:\/\/[^\/]+\.[^\/]+/i.test(v)?v:''}
+const isYes=v=>/^(نعم|yes|true|1|مغلق.*)$/i.test(String(v||'').trim());
+const igUrl=r=>'https://www.instagram.com/'+r.ig+'/';
+const igDm=r=>'https://ig.me/m/'+r.ig;
 function load(arr,info,keep){
-  if(!keep){dataset=arr.map(a=>a.slice(0,6))}
+  if(!keep){dataset=arr.map(a=>a.slice(0,9))}
   const seen={};rows=[];byKey={};
   arr.forEach(a=>{
-    const r={name:String(a[0]).trim(),map:a[1]||'',phone:normPhone(a[2]),type:a[3]||'',dist:a[4]||'',email:String(a[5]||'').trim()};
+    const r={name:String(a[0]).trim(),map:a[1]||'',phone:normPhone(a[2]),type:a[3]||'',dist:a[4]||'',email:String(a[5]||'').trim(),ig:igHandle(a[6]),web:webUrl(a[7]),closed:isYes(a[8])};
     if(r.type&&/كاف|cafe|coffee|قهو/i.test(r.type))r.type='كافيه';else if(r.type&&/مطعم|rest/i.test(r.type))r.type='مطعم';
     r.kind=!r.phone?'none':/^9665\d{8}$/.test(r.phone)?'wa':'land';
     r.key=r.phone?'p'+r.phone:'n'+hash(r.name.toLowerCase());
     if(seen[r.key]){seen[r.key].branches=(seen[r.key].branches||1)+1;return}
-    seen[r.key]=r;r.s=norm(r.name)+' '+r.phone;rows.push(r);byKey[r.key]=r;
+    seen[r.key]=r;r.s=norm(r.name)+' '+r.phone+' '+r.ig.toLowerCase();rows.push(r);byKey[r.key]=r;
   });
   srcInfo=info;sel.clear();shown=60;refreshAll();
 }
@@ -1327,7 +1338,7 @@ function refreshLight(){renderToday();MENU.badge();if($('#v-list').classList.con
 const dueList=()=>rows.filter(isDue).sort((a,b)=>(M(a).nx||'').localeCompare(M(b).nx||'')||SI[stage(b)]-SI[stage(a)]);
 const hotList=()=>rows.filter(r=>['replied','negotiation','onboarding'].includes(stage(r))).sort((a,b)=>SI[stage(b)]-SI[stage(a)]||lastAct(b)-lastAct(a));
 function queue(){const t=$('#qType').value,d=$('#qDist').value,sk=new Set(LS.get('skip_'+today(),[]));
-  return rows.filter(r=>stage(r)==='new'&&reach(r)&&!sk.has(r.key)&&(!t||r.type===t)&&(!d||dist(r)===d)).sort((a,b)=>canWa(b)-canWa(a))}
+  return rows.filter(r=>stage(r)==='new'&&!r.closed&&reach(r)&&!sk.has(r.key)&&(!t||r.type===t)&&(!d||dist(r)===d)).sort((a,b)=>canWa(b)-canWa(a))}
 function outToday(){let n=0;const t=today();for(const k in meta)for(const l of meta[k].log||[])if(l.k==='out'&&dayOf(l.t)===t)n++;return n}
 function renderToday(){
   const done=outToday(),goal=+settings.goal||25,p=Math.min(1,done/goal),C=2*Math.PI*42;
@@ -1404,10 +1415,10 @@ function session(list){
 /* ================= LIST + FILTERS ================= */
 const FACETS={
   type:{t:'النوع',opts:()=>[['مطعم','مطاعم'],['كافيه','كافيهات'],['__none','غير مصنّف']],fn:(r,v)=>v==='__none'?!r.type:r.type===v},
-  ch:{t:'وسيلة التواصل',opts:()=>[['wa','جوال (واتساب)'],['land','ثابت / موحّد'],['email','بريد إلكتروني'],['none','بدون وسيلة']],fn:(r,v)=>v==='wa'?canWa(r):v==='land'?r.kind==='land':v==='email'?!!email(r):(r.kind==='none'&&!email(r))},
+  ch:{t:'وسيلة التواصل',opts:()=>[['wa','جوال (واتساب)'],['land','ثابت / موحّد'],['email','بريد إلكتروني'],['ig','انستقرام'],['web','موقع إلكتروني'],['none','بدون وسيلة']],fn:(r,v)=>v==='wa'?canWa(r):v==='land'?r.kind==='land':v==='email'?!!email(r):v==='ig'?!!r.ig:v==='web'?!!r.web:(r.kind==='none'&&!email(r)&&!r.ig)},
   st:{t:'المرحلة',opts:()=>STAGES.map(s=>[s[0],s[1]]),fn:(r,v)=>stage(r)===v},
   dist:{t:'الحي',opts:()=>[['__none','بدون حي'],...[...new Set(rows.map(dist).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar')).map(d=>[d,d])],fn:(r,v)=>v==='__none'?!dist(r):dist(r)===v},
-  ex:{t:'أخرى',opts:()=>[['due','متابعة مستحقة'],['br','له أكثر من فرع'],['map','له رابط موقع'],['note','عليه ملاحظات']],fn:(r,v)=>v==='due'?isDue(r):v==='br'?!!r.branches:v==='map'?!!r.map:!!M(r).note,all:true}
+  ex:{t:'أخرى',opts:()=>[['due','متابعة مستحقة'],['br','له أكثر من فرع'],['map','له رابط موقع'],['note','عليه ملاحظات'],['closed','مغلق نهائيًا'],['open','غير مغلق']],fn:(r,v)=>v==='due'?isDue(r):v==='br'?!!r.branches:v==='map'?!!r.map:v==='closed'?!!r.closed:v==='open'?!r.closed:!!M(r).note,all:true}
 };
 const FK=['type','dist','ch','st','ex'];
 const PRESETS=[
@@ -1451,7 +1462,7 @@ function renderList(){
   L.innerHTML=part.map((r,i)=>{const d=dist(r),e=email(r),m=M(r);
     return `<div class="row ${sel.has(r.key)?'sel':''}" data-i="${i}"><input type="checkbox" class="chk" ${sel.has(r.key)?'checked':''} data-act="sel">
       <div><div class="nm" dir="auto" data-act="open">${esc(r.name)}</div><div class="sub">${sgTag(r)}${r.type?`<span class="tag">${esc(r.type)}</span>`:''}${d?`<span class="tag dist">${esc(d)}</span>`:`<span class="tag nodist">بدون حي</span>`}
-      ${r.branches?`<span class="tag br">${r.branches} فروع</span>`:''}${lastAct(r)?`<span class="tag">آخر نشاط ${ago(lastAct(r))}</span>`:''}${isDue(r)?'<span class="tag" style="background:var(--hot-soft);color:var(--hot)">متابعة مستحقة</span>':''}${r.phone?`<span class="ph">${fmtPhone(r.phone)}</span>`:''}${e?`<span class="ph">${esc(e)}</span>`:''}</div></div>
+      ${r.closed?'<span class="tag" style="background:var(--red-soft);color:var(--red)">مغلق نهائيًا</span>':''}${r.ig?`<a class="tag" href="${esc(igUrl(r))}" target="_blank" rel="noopener" style="text-decoration:none;background:#FCE7F3;color:#9D174D" dir="ltr">@${esc(r.ig)}</a>`:''}${r.web?`<a class="tag" href="${esc(r.web)}" target="_blank" rel="noopener" style="text-decoration:none">🌐 الموقع</a>`:''}${r.branches?`<span class="tag br">${r.branches} فروع</span>`:''}${lastAct(r)?`<span class="tag">آخر نشاط ${ago(lastAct(r))}</span>`:''}${isDue(r)?'<span class="tag" style="background:var(--hot-soft);color:var(--hot)">متابعة مستحقة</span>':''}${r.phone?`<span class="ph">${fmtPhone(r.phone)}</span>`:''}${e?`<span class="ph">${esc(e)}</span>`:''}</div></div>
       <div class="acts"><button class="ic wa ${canWa(r)?'':'off'}" data-act="wa" title="واتساب">${I.wa}</button><button class="ic mail" data-act="mail" title="إيميل">${I.mail}</button>
       <a class="ic ${r.phone?'':'off'}" href="tel:+${r.phone}" data-act="call" title="اتصال">${I.call}</a><a class="ic ${r.map?'':'off'}" href="${esc(r.map)}" target="_blank" rel="noopener" title="الموقع">${I.map}</a></div></div>`}).join('');
   $('#more').innerHTML=filtered.length>shown?`<button class="btn" id="moreB">عرض المزيد (${(filtered.length-shown).toLocaleString('en')})</button>`:'';
@@ -1524,12 +1535,14 @@ function lostSheet(r,after){openM(head('إغلاق الصفقة',`<span dir="aut
 function drawer(r){
   const draw=()=>{const m=M(r),s=stage(r),L=[...logs(r)].reverse();
     openM(head(`<span dir="auto">${esc(r.name)}</span>`,`${[r.type,dist(r)].filter(Boolean).map(esc).join(' · ')}${r.branches?' · '+r.branches+' فروع بنفس الرقم':''}`)+`
-      <div class="sub" style="margin-bottom:6px">${sgTag(r)}${r.phone?`<span class="ph">${fmtPhone(r.phone)}</span>`:''}${email(r)?`<span class="ph">${esc(email(r))}</span>`:''}${r.map?`<a class="tag" href="${esc(r.map)}" target="_blank" rel="noopener" style="text-decoration:none">📍 الموقع</a>`:''}<span class="tag">${tries(r)} محاولة تواصل</span></div>
+      <div class="sub" style="margin-bottom:6px">${sgTag(r)}${r.phone?`<span class="ph">${fmtPhone(r.phone)}</span>`:''}${email(r)?`<span class="ph">${esc(email(r))}</span>`:''}${r.map?`<a class="tag" href="${esc(r.map)}" target="_blank" rel="noopener" style="text-decoration:none">📍 الموقع</a>`:''}${r.ig?`<a class="tag" href="${esc(igUrl(r))}" target="_blank" rel="noopener" style="text-decoration:none;background:#FCE7F3;color:#9D174D" dir="ltr">@${esc(r.ig)}</a>`:''}${r.web?`<a class="tag" href="${esc(r.web)}" target="_blank" rel="noopener" style="text-decoration:none">🌐 الموقع الإلكتروني</a>`:''}<span class="tag">${tries(r)} محاولة تواصل</span></div>
+      ${r.closed?'<div class="note-gap" style="background:var(--red-soft);border-color:#F5C2C0;color:var(--red)">⛔ قوقل ماب يعرض هذا المكان «مغلق نهائيًا» — تأكد قبل ما تتواصل. مستبعد من جلسات التواصل والإرسال الجماعي.</div>':''}
       <div class="stepper">${STAGES.filter(x=>x[0]!=='lost').map(([k,l,c])=>`<button class="step ${k===s?'cur':SI[k]<SI[s]&&s!=='lost'?'done':''}" style="${k===s?'background:'+c:''}" data-st="${k}">${l}</button>`).join('')}<button class="step ${s==='lost'?'cur':''}" style="${s==='lost'?'background:'+SC.lost:''}" data-st="lost">مغلق ✗</button></div>
       <div class="actrow">
         <button class="btn wa ${canWa(r)?'':'off'}" data-x="wa">${I.wa} واتساب</button>
         <button class="btn mail" data-x="email">${I.mail} إيميل</button>
         <a class="btn ${r.phone?'':'off'}" href="tel:+${r.phone}" data-x="call">${I.call} اتصال</a>
+        ${r.ig?`<a class="btn" href="${esc(igDm(r))}" target="_blank" rel="noopener" data-x="ig" style="color:#9D174D">📷 رسالة انستقرام</a>`:''}
         ${r.phone?`<a class="btn" href="${esc(smsLink(r))}" data-x="sms">📩 دعوة SMS</a>`:''}
         <button class="btn primary" data-x="reply">💬 سجّل ردّ</button>
       </div>
@@ -1544,7 +1557,7 @@ function drawer(r){
     $('#md').onclick=e=>{const st=e.target.closest('[data-st]'),x=e.target.closest('[data-x]'),nx=e.target.closest('[data-nx]');
       if(st){const v=st.dataset.st;if(v==='lost')return lostSheet(r,draw);setStage(r,v,{resetNx:true});return draw()}
       if(nx){const n=+nx.dataset.nx;upd(r,{nx:n?day(n):undefined});return draw()}
-      if(x){const a=x.dataset.x;if(a==='call'){contact(r,'call');return}if(a==='sms'){contact(r,'sms');return}if(a==='reply')return replySheet(r,draw);
+      if(x){const a=x.dataset.x;if(a==='call'){contact(r,'call');return}if(a==='sms'){contact(r,'sms');return}if(a==='ig'){contact(r,'ig',{silent:true});toast('سجّلت رسالة انستقرام — انسخ رسالتك والصقها هناك');return}if(a==='reply')return replySheet(r,draw);
         if(a==='menu'){closeM();MENU.openFor(r.key);return}
         return compose(r,a)}};
     $('#dNx').onchange=e=>{upd(r,{nx:e.target.value||undefined})};
@@ -1602,7 +1615,7 @@ function bulkSt(){openM(head('تغيير المرحلة',sel.size+' براند')
 /* ================= BULK SEND (separate personalised message per brand) ================= */
 function bulkSend(src,ch){
   let tid=null,onlyNew=true,mode=apiReady()?'api':'tap';
-  const elig=c=>src.filter(r=>(c==='wa'?canWa(r):!!email(r))&&(!onlyNew||stage(r)==='new'));
+  const elig=c=>src.filter(r=>!r.closed&&(c==='wa'?canWa(r):!!email(r))&&(!onlyNew||stage(r)==='new'));
   const setup=()=>{const list=elig(ch),tl=templates.filter(t=>t.ch===ch),t=tl.find(x=>x.id===tid)||tl[0],sent=outToday(),from=ch==='wa'?settings.waFrom:settings.mailFrom;
     const ex=list[0];
     openM(head('إرسال جماعي — رسالة منفصلة لكل براند',`${src.length} محدد · ${list.length} قابل للإرسال عبر ${ch==='wa'?'واتساب':'الإيميل'}`)+`
@@ -1685,7 +1698,7 @@ function rangeLabel(mode,{s,e}){const a=new Date(s),b=new Date(e);return mode===
 function reportData(mode,off){
   const R=range(mode,off),inR=t=>{const d=dayOf(t);return d>=R.s&&d<=R.e};
   const days=[];for(let d=new Date(R.s);ds(d)<=R.e;d.setDate(d.getDate()+1))days.push(ds(d));
-  const perDay=Object.fromEntries(days.map(d=>[d,0])),byCh={wa:0,email:0,call:0,visit:0,sms:0},inCh={wa:0,email:0,call:0,visit:0,sms:0};
+  const perDay=Object.fromEntries(days.map(d=>[d,0])),byCh={wa:0,email:0,call:0,visit:0,sms:0,ig:0},inCh={wa:0,email:0,call:0,visit:0,sms:0,ig:0};
   let out=0;const newC=[],repSet=new Set(),won=[],lost={},adv={replied:0,negotiation:0,onboarding:0,joined:0};
   rows.forEach(r=>{const m=M(r);if(!m.log)return;let replied=false;
     m.log.forEach(l=>{if(!inR(l.t))return;
@@ -1751,7 +1764,7 @@ function reportPagesHTML(mode,off){
   const dl=(a,b)=>{if(typeof a!=='number'||b==null)return '';if(!b)return a?'<span class="up">جديد</span>':'';const d=Math.round((a-b)/b*100);return d?`<span class="${d>0?'up':'dn'}">${d>0?'▲':'▼'} ${Math.abs(d)}%</span>`:'<span class="eq">= بدون تغيير</span>'};
   const kp=[['تواصل صادر',D.out,P.out],['براندات جديدة',D.newC,P.newC],['ردود مستلمة',D.replies,P.replies],['نسبة الرد',D.replyRate==null?'—':D.replyRate+'%',null],['دخلوا التفاوض',D.adv.negotiation,P.adv.negotiation],['بدأوا التسجيل',D.adv.onboarding,P.adv.onboarding],['انضموا',D.won.length,P.won.length],['متوسط مدة الإغلاق',D.avgClose==null?'—':dN(D.avgClose),null]];
   const inDays=Object.fromEntries(D.days.map(d=>[d,0]));rows.forEach(r=>(M(r).log||[]).forEach(l=>{if(l.k==='in'){const d=dayOf(l.t);if(d in inDays)inDays[d]++}}));
-  const chItems=CH.map(([k,l],i)=>({l,v:D.byCh[k]||0,c:['#16A34A','#2563EB','#D97706','#7C3AED','#DB2777'][i]}));
+  const chItems=CH.map(([k,l],i)=>({l,v:D.byCh[k]||0,c:['#16A34A','#2563EB','#D97706','#7C3AED','#DB2777','#C13584'][i]}));
   const openItems=D.open.map(([s,n])=>({l:SL[s],v:n,c:SC[s]}));
   const lostItems=Object.entries(D.lost).map(([k,v],i)=>({l:LL[k]||k,v,c:['#B42318','#E11D48','#9F1239','#F97316','#78716C','#A8A29E'][i%6]}));
   const fb=D.funnel[0][1]||1;
@@ -1978,13 +1991,13 @@ $('#fileJson').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)re
   applySnapshot(d);if(d.dataset&&d.dataset.length)load(dataset,srcInfo,true);applyTheme();save(true);closeM();refreshAll();toast('تم الاسترجاع ✓')}catch(_){toast('الملف غير صالح')}};rd.readAsText(f)};
 function exportXlsx(){
   if(typeof XLSX==='undefined')return toast('مكتبة Excel غير متاحة');
-  const data=[['اسم البراند','الحي','رقم الجوال','البريد الإلكتروني','مطعم/كافي','موقعه في قوقل ماب','المرحلة','سبب الإغلاق','أول تواصل','آخر نشاط','المتابعة القادمة','عدد المحاولات','ملاحظات']];
-  rows.forEach(r=>{const m=M(r);data.push([r.name,dist(r),r.phone?fmtPhone(r.phone):'',email(r),r.type,r.map,SL[stage(r)],m.lost?LL[m.lost]:'',m.f||'',lastAct(r)?dayOf(lastAct(r)):'',m.nx||'',tries(r)||'',m.note||''])});
-  const ws=XLSX.utils.aoa_to_sheet(data);ws['!cols']=[34,14,18,26,8,40,14,14,12,12,14,10,30].map(w=>({wch:w}));
+  const data=[['اسم البراند','الحي','رقم الجوال','البريد الإلكتروني','مطعم/كافي','موقعه في قوقل ماب','انستقرام','الموقع الإلكتروني','مغلق نهائيًا','المرحلة','سبب الإغلاق','أول تواصل','آخر نشاط','المتابعة القادمة','عدد المحاولات','ملاحظات']];
+  rows.forEach(r=>{const m=M(r);data.push([r.name,dist(r),r.phone?fmtPhone(r.phone):'',email(r),r.type,r.map,r.ig?'@'+r.ig:'',r.web,r.closed?'نعم':'',SL[stage(r)],m.lost?LL[m.lost]:'',m.f||'',lastAct(r)?dayOf(lastAct(r)):'',m.nx||'',tries(r)||'',m.note||''])});
+  const ws=XLSX.utils.aoa_to_sheet(data);ws['!cols']=[34,14,18,26,8,40,20,30,10,14,14,12,12,14,10,30].map(w=>({wch:w}));
   const wb=XLSX.utils.book_new();wb.Workbook={Views:[{RTL:true}]};XLSX.utils.book_append_sheet(wb,ws,'البراندات');
   download(`ninja-brands-${today()}.xlsx`,new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));toast('تم التصدير')}
 function uploadM(){
-  openM(head('رفع ملف Excel','العناوين في الصف الأول: اسم البراند · الحي · رقم الجوال · البريد الإلكتروني · مطعم/كافي · موقعه في قوقل ماب')+`<div class="drop" id="drop">اسحب الملف هنا أو اضغط للاختيار<br><small>.xlsx · .xls · .csv</small></div><p class="note">المراحل والسجل السابق يبقى مرتبط بالبراند (حسب الرقم، أو الاسم إذا ما فيه رقم). وإذا رفعت ملف مصدَّر من الأداة تُسترجع المراحل منه.</p>`);
+  openM(head('رفع ملف Excel','العناوين في الصف الأول: اسم البراند · الحي · رقم الجوال · البريد الإلكتروني · مطعم/كافي · موقعه في قوقل ماب · انستقرام · الموقع الإلكتروني · مغلق نهائيًا')+`<div class="drop" id="drop">اسحب الملف هنا أو اضغط للاختيار<br><small>.xlsx · .xls · .csv</small></div><p class="note">المراحل والسجل السابق يبقى مرتبط بالبراند (حسب الرقم، أو الاسم إذا ما فيه رقم). وإذا رفعت ملف مصدَّر من الأداة تُسترجع المراحل منه.</p>`);
   const d=$('#drop');d.onclick=()=>$('#file').click();d.ondragover=e=>{e.preventDefault();d.classList.add('hover')};d.ondragleave=()=>d.classList.remove('hover');
   d.ondrop=e=>{e.preventDefault();d.classList.remove('hover');if(e.dataTransfer.files[0])readFile(e.dataTransfer.files[0])}}
 $('#file').onchange=e=>{if(e.target.files[0])readFile(e.target.files[0]);e.target.value=''};
@@ -1995,15 +2008,15 @@ function readFile(f){
     const find=(h,keys)=>h.findIndex(x=>keys.some(k=>String(x||'').toLowerCase().includes(k)));
     wb.SheetNames.forEach(sn=>{const ws=wb.Sheets[sn];if(!ws['!ref'])return;const rg=XLSX.utils.decode_range(ws['!ref']),H=[];
       for(let c=rg.s.c;c<=rg.e.c;c++){const cl=ws[XLSX.utils.encode_cell({r:rg.s.r,c})];H.push(cl?cl.v:'')}
-      const ci={name:find(H,['اسم','براند','brand','name']),dist:find(H,['الحي','district','neighborhood']),email:find(H,['بريد','ايميل','إيميل','email','mail']),map:find(H,['موقع','map','location','رابط']),phone:find(H,['جوال','هاتف','رقم','phone','mobile']),type:find(H,['مطعم','كافي','نوع','type','تصنيف']),st:find(H,['المرحلة','الحالة']),lost:find(H,['سبب الإغلاق']),f:find(H,['أول تواصل']),nx:find(H,['المتابعة القادمة']),note:find(H,['ملاحظات'])};
+      const ci={name:find(H,['اسم','براند','brand','name']),dist:find(H,['الحي','district','neighborhood']),email:find(H,['بريد','ايميل','إيميل','email','mail']),map:H.findIndex(x=>{const t=String(x||'').toLowerCase();return ['موقع','map','location','رابط'].some(k=>t.includes(k))&&!/لكتروني|web|site/.test(t)}),ig:find(H,['انستقرام','انستغرام','إنستقرام','instagram','insta']),web:H.findIndex(x=>{const t=String(x||'').toLowerCase();return /لكتروني|website|web site|الويب/.test(t)&&!/بريد|ميل|mail/.test(t)}),closed:find(H,['مغلق','closed']),phone:find(H,['جوال','هاتف','رقم','phone','mobile']),type:find(H,['مطعم','كافي','نوع','type','تصنيف']),st:find(H,['المرحلة','الحالة']),lost:find(H,['سبب الإغلاق']),f:find(H,['أول تواصل']),nx:find(H,['المتابعة القادمة']),note:find(H,['ملاحظات'])};
       if(ci.name<0)return;if(ci.dist>=0)hasDist=true;if(ci.email>=0)hasEmail=true;
-      for(let r=rg.s.r+1;r<=rg.e.r;r++){const g=k=>{if(ci[k]<0)return '';const cl=ws[XLSX.utils.encode_cell({r,c:rg.s.c+ci[k]})];if(!cl)return '';if(k==='map')return(cl.l&&cl.l.Target)||(String(cl.v).startsWith('http')?cl.v:'');return String(cl.w??cl.v??'').trim()};
-        const n=g('name');if(n)out.push([n,g('map'),g('phone'),g('type'),g('dist'),g('email'),g('st'),g('lost'),g('f'),g('nx'),g('note')])}});
+      for(let r=rg.s.r+1;r<=rg.e.r;r++){const g=k=>{if(ci[k]<0)return '';const cl=ws[XLSX.utils.encode_cell({r,c:rg.s.c+ci[k]})];if(!cl)return '';if(k==='map'||k==='web')return(cl.l&&cl.l.Target)||(k==='map'?(String(cl.v).startsWith('http')?cl.v:''):String(cl.v??'').trim());return String(cl.w??cl.v??'').trim()};
+        const n=g('name');if(n)out.push([n,g('map'),g('phone'),g('type'),g('dist'),g('email'),g('st'),g('lost'),g('f'),g('nx'),g('note'),g('ig'),g('web'),g('closed')])}});
     if(!out.length)return toast('ما لقيت عمود «اسم البراند»');
     const kOf=a=>{const p=normPhone(a[2]);return p?'p'+p:'n'+hash(String(a[0]).trim().toLowerCase())};
-    const idx=new Map(dataset.map((a,i)=>[kOf(a),i]));let added=0,updated=0;const fresh=out.map(a=>a.slice(0,6));
+    const idx=new Map(dataset.map((a,i)=>[kOf(a),i]));let added=0,updated=0;const fresh=out.map(a=>[...a.slice(0,6),a[11]||'',a[12]||'',a[13]||'']);
     fresh.forEach(a=>{if(idx.has(kOf(a)))updated++;else added++});
-    const finish=mode=>{if(mode==='replace')dataset=fresh;else{fresh.forEach(a=>{const k=kOf(a);if(idx.has(k)){const o=dataset[idx.get(k)];for(let j=0;j<6;j++)if(a[j])o[j]=a[j]}else{idx.set(k,dataset.length);dataset.push(a)}})}
+    const finish=mode=>{if(mode==='replace')dataset=fresh;else{fresh.forEach(a=>{const k=kOf(a);if(idx.has(k)){const o=dataset[idx.get(k)];for(let j=0;j<9;j++)if(a[j])o[j]=a[j]}else{idx.set(k,dataset.length);dataset.push(a)}})}
       srcInfo={hasDist:srcInfo.hasDist||hasDist||dataset.some(x=>x[4]),hasEmail:srcInfo.hasEmail||hasEmail||dataset.some(x=>x[5])};
       uploads.push({file:f.name,date:today(),rows:out.length,added,updated,mode});load(dataset,srcInfo,true);save(true);restore()};
     if(!dataset.length)return finish('replace');
