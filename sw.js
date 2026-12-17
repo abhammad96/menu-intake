@@ -1,4 +1,4 @@
-const CACHE = 'ninja-outreach-v2743698';
+const CACHE = 'ninja-outreach-v2745809';
 const SHELL = ['./', './index.html', './icon-192.png', './icon-512.png', './manifest.webmanifest'];
 
 self.addEventListener('install', e => {
