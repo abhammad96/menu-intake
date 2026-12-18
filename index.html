@@ -1989,11 +1989,11 @@ function dataMenu(){
     <button class="btn lg" id="mBk">⬇️ تنزيل نسخة احتياطية <small>ملف .json فيه كل شي</small></button>
     <button class="btn lg" id="mRs">♻️ استرجاع نسخة احتياطية <small>من ملف .json</small></button>
     <button class="btn lg" id="mXl">📊 تصدير Excel <small>القائمة مع المرحلة وآخر نشاط</small></button>
-    <button class="btn lg" id="mUp">📥 رفع قائمة Excel <small>تُدمج مع القائمة المحفوظة</small></button>${uploads.length?`<div class="note" style="margin:4px 2px">آخر رفع: ${esc(uploads[uploads.length-1].file)} · ${uploads[uploads.length-1].date} · +${uploads[uploads.length-1].added} جديد</div>`:''}
+    <button class="btn lg" id="mUp">📥 رفع قائمة Excel <small>تُدمج مع القائمة المحفوظة</small></button>${undoSnap?`<button class="btn lg" id="mUndo">↩️ تراجع عن آخر رفع <small>${esc(undoSnap.file)} · ${dayOf(undoSnap.at)}</small></button>`:''}${uploads.length?`<div class="note" style="margin:4px 2px">آخر رفع: ${esc(uploads[uploads.length-1].file)} · ${uploads[uploads.length-1].date} · +${uploads[uploads.length-1].added} جديد</div>`:''}
     <button class="btn lg danger" id="mClr">🗑 مسح بيانات المتابعة فقط <small>المراحل والسجل — القائمة تبقى</small></button>
     <button class="btn lg danger" id="mWipe">🗑 حذف كل شي (القائمة + المتابعة) <small>للبدء من جديد — الإعدادات والقوالب تبقى</small></button></div>`);
   if($('#mNew'))$('#mNew').onclick=()=>linkFile('new');if($('#mOpen'))$('#mOpen').onclick=()=>linkFile('open');if($('#mUn'))$('#mUn').onclick=()=>{unlinkFile();closeM()};
-  $('#mBk').onclick=backup;$('#mRs').onclick=()=>$('#fileJson').click();$('#mXl').onclick=exportXlsx;$('#mUp').onclick=uploadM;
+  $('#mBk').onclick=backup;$('#mRs').onclick=()=>$('#fileJson').click();$('#mXl').onclick=exportXlsx;$('#mUp').onclick=uploadM;if($('#mUndo'))$('#mUndo').onclick=undoUpload;
   $('#mWipe').onclick=()=>{openM(head('حذف كل البيانات؟','تنحذف قائمة البراندات وكل المراحل والسجل والملاحظات. الإعدادات والقوالب والشعار تبقى. يُنصح تنزّل نسخة احتياطية أول.')+`<div class="actrow"><button class="btn lg" onclick="dataMenu()">رجوع</button><button class="btn dark lg" id="cfw">احذف كل شي</button></div>`);$('#cfw').onclick=()=>{dataset=[];meta={};uploads=[];srcInfo={hasDist:false,hasEmail:false};load([],srcInfo,true);save(true);closeM();toast('تم حذف كل البيانات — ارفع قائمة جديدة')}};
   $('#mClr').onclick=()=>{openM(head('تأكيد المسح','سيتم حذف كل المراحل والسجل والملاحظات. خذ نسخة احتياطية أول.')+`<div class="actrow"><button class="btn lg" onclick="dataMenu()">رجوع</button><button class="btn dark lg" id="cfm">امسح</button></div>`);$('#cfm').onclick=()=>{meta={};save();closeM();toast('تم المسح')}}}
 function backup(){const blob=new Blob([JSON.stringify(snapshot())],{type:'application/json'});download(`ninja-backup-${today()}.json`,blob);LS.set('lastBackup',today());toast('تم حفظ النسخة الاحتياطية')}
@@ -2011,6 +2011,54 @@ function uploadM(){
   const d=$('#drop');d.onclick=()=>$('#file').click();d.ondragover=e=>{e.preventDefault();d.classList.add('hover')};d.ondragleave=()=>d.classList.remove('hover');
   d.ondrop=e=>{e.preventDefault();d.classList.remove('hover');if(e.dataTransfer.files[0])readFile(e.dataTransfer.files[0])}}
 $('#file').onchange=e=>{if(e.target.files[0])readFile(e.target.files[0]);e.target.value=''};
+/* ===== list upload: duplicates fold into their brand, the user's work moves with them ===== */
+const upKey=a=>{const p=normPhone(a[2]);return p?'p'+p:'n'+hash(String(a[0]).trim().toLowerCase())};
+const hasWork=m=>!!m&&!!((m.log&&m.log.length)||(m.stage&&m.stage!=='new')||m.note||m.nx||m.f||m.menu||m.email||m.dist||m.crNo||m.crName||m.uni||m.nowa);
+function mergeMeta(t,s){if(!t)return {...s};if(!s)return t;
+  const last=m=>{const l=m.log||[];return l.length?l[l.length-1].t:0},act=m=>m.stage&&m.stage!=='new';
+  const lead=!act(s)?t:!act(t)?s:(last(s)>last(t)?s:t),other=lead===t?s:t,o={...s,...t};   // the stage of the latest contact wins
+  ['stage','lost','won'].forEach(x=>{if(lead[x]!==undefined)o[x]=lead[x];else delete o[x]});
+  const nx=lead.nx||other.nx;if(nx)o.nx=nx;else delete o.nx;
+  const f=[t.f,s.f].filter(Boolean).sort()[0];if(f)o.f=f;
+  const seen=new Set();o.log=[...(t.log||[]),...(s.log||[])].filter(l=>{const k=[l.t,l.k,l.ch,l.to].join('|');if(seen.has(k))return false;seen.add(k);return true}).sort((a,b)=>a.t-b.t);
+  const notes=[...new Set([t.note,s.note].filter(Boolean))];if(notes.length)o.note=notes.join('\n— ');
+  if(t.nowa||s.nowa)o.nowa=true;
+  return o}
+/* extra[i] = [other phones, other names] of fresh[i] — the columns «أرقام أخرى / أسماء أخرى» of a merged list */
+function planUpload(fresh,extra){
+  const own=new Set(fresh.map(upKey)),alias=new Map();
+  fresh.forEach((a,i)=>{const k=upKey(a),[ph,nm]=extra[i]||[];
+    String(ph||'').split(/[،,;\n]/).map(normPhone).filter(Boolean).map(p=>'p'+p)
+      .concat(String(nm||'').split(/[؛;\n]/).map(x=>x.trim()).filter(Boolean).map(x=>'n'+hash(x.toLowerCase())),'n'+hash(String(a[0]).trim().toLowerCase()))
+      .forEach(x=>{if(!own.has(x)&&!alias.has(x))alias.set(x,k)})});
+  const oldKeys=new Set(dataset.map(upKey)),hit=new Set();
+  oldKeys.forEach(k=>{if(alias.has(k))hit.add(alias.get(k))});
+  const workKeys=Object.keys(meta).filter(k=>alias.has(k)&&hasWork(meta[k]));
+  let added=0,updated=0;fresh.forEach(a=>{const k=upKey(a);if(oldKeys.has(k)||hit.has(k))updated++;else added++});
+  const keepActive=dataset.filter(a=>{const k=upKey(a);return !own.has(k)&&!alias.has(k)&&hasWork(meta[k])});
+  // a merged list (one row per brand) replaces every old row of its brands; a plain list keeps rows that share a phone as branches
+  const merged=fresh.some(a=>a[12])||extra.some(e=>e&&(e[0]||e[1])),brK=new Set(fresh.filter(a=>a[12]).map(upKey));
+  const cnt=L=>{const m=new Map();L.forEach(a=>{const k=upKey(a);m.set(k,(m.get(k)||0)+1)});return m},oc=cnt(dataset),fc=cnt(fresh);let absorbed=0;
+  oc.forEach((n,k)=>{if(alias.has(k))absorbed+=n;else if(own.has(k)&&(merged||brK.has(k)))absorbed+=Math.max(0,n-(merged?fc.get(k):1))});
+  return {alias,added,updated,absorbed,moved:workKeys.length,keepActive,merged}}
+function applyUpload(fresh,plan,mode){const {alias}=plan;
+  for(const k of Object.keys(meta)){const t=alias.get(k);if(!t)continue;if(hasWork(meta[k]))meta[t]=mergeMeta(meta[t],meta[k]);delete meta[k]}
+  if(mode==='replace'){dataset=fresh.concat(plan.keepActive);return}
+  const byK=new Map();fresh.forEach(a=>{const k=upKey(a);if(!byK.has(k))byK.set(k,[]);byK.get(k).push(a)});
+  const merged=(k,base)=>{const o=base?base.slice():[],v=byK.get(k);(plan.merged?v.slice(0,1):v).forEach(a=>{for(let j=0;j<13;j++)if(a[j])o[j]=a[j]});return o};
+  const rest=k=>plan.merged?byK.get(k).slice(1):[];   // a merged list keeps its own rows that share a key (same name, no phone)
+  const next=[],done=new Set();
+  dataset.forEach(a=>{const k=upKey(a);if(alias.has(k))return;
+    if(byK.has(k)){if(!done.has(k)){done.add(k);next.push(merged(k,a),...rest(k))}else if(!plan.merged&&!byK.get(k).some(x=>x[12]))next.push(a);return}
+    next.push(a)});
+  byK.forEach((v,k)=>{if(!done.has(k))next.push(merged(k),...rest(k))});
+  dataset=next}
+let undoSnap=null;
+function keepUndo(file){undoSnap={file,at:Date.now(),dataset:JSON.parse(JSON.stringify(dataset)),meta:JSON.parse(JSON.stringify(meta)),uploads:uploads.slice(),srcInfo:{...srcInfo}};DB.set('undo',undoSnap)}
+function undoUpload(){if(!undoSnap)return;
+  openM(head('تراجع عن آخر رفع؟','ترجع القائمة والمتابعة كما كانت قبل رفع «'+esc(undoSnap.file)+'». أي تواصل سجّلته بعد الرفع يُلغى معها.')+`<div class="actrow"><button class="btn lg" id="cxU">إلغاء</button><button class="btn dark lg" id="cfmU">تراجع</button></div>`);
+  $('#cxU').onclick=closeM;
+  $('#cfmU').onclick=()=>{const u=undoSnap;dataset=u.dataset;meta=u.meta;uploads=u.uploads;srcInfo=u.srcInfo;undoSnap=null;DB.del('undo');load(dataset,srcInfo,true);save(true);closeM();toast('رجعت القائمة والمتابعة كما كانت قبل الرفع')}}
 function readFile(f){
   if(typeof XLSX==='undefined')return toast('مكتبة Excel غير متاحة');
   const rd=new FileReader();rd.onload=ev=>{try{
@@ -2019,21 +2067,21 @@ function readFile(f){
     wb.SheetNames.forEach(sn=>{const ws=wb.Sheets[sn];if(!ws['!ref'])return;const rg=XLSX.utils.decode_range(ws['!ref']),H=[];
       for(let c=rg.s.c;c<=rg.e.c;c++){const cl=ws[XLSX.utils.encode_cell({r:rg.s.r,c})];H.push(cl?cl.v:'')}
       const notCr=(keys,skip)=>H.findIndex(x=>{const t=String(x||'').toLowerCase();return keys.some(k=>t.includes(k))&&!skip.test(t)});
-      const ci={name:notCr(['اسم','براند','brand','name'],/السجل|سجل/),crName:find(H,['اسم السجل']),crNo:notCr(['رقم السجل','السجل التجاري','cr number'],/اسم|الموحد/),uni:find(H,['الموحد','unified']),dist:find(H,['الحي','district','neighborhood']),email:find(H,['بريد','ايميل','إيميل','email','mail']),map:H.findIndex(x=>{const t=String(x||'').toLowerCase();return ['موقع','map','location','رابط'].some(k=>t.includes(k))&&!/لكتروني|web|site/.test(t)}),ig:find(H,['انستقرام','انستغرام','إنستقرام','instagram','insta']),web:H.findIndex(x=>{const t=String(x||'').toLowerCase();return /لكتروني|website|web site|الويب/.test(t)&&!/بريد|ميل|mail/.test(t)}),closed:find(H,['مغلق','closed']),br:find(H,['عدد الفروع','branches']),phone:notCr(['جوال','هاتف','رقم','phone','mobile'],/السجل|الموحد/),type:find(H,['مطعم','كافي','نوع','type','تصنيف']),st:find(H,['المرحلة','الحالة']),lost:find(H,['سبب الإغلاق']),f:find(H,['أول تواصل']),nx:find(H,['المتابعة القادمة']),note:find(H,['ملاحظات'])};
+      const ci={name:notCr(['اسم','براند','brand','name'],/السجل|سجل/),crName:find(H,['اسم السجل']),crNo:notCr(['رقم السجل','السجل التجاري','cr number'],/اسم|الموحد/),uni:find(H,['الموحد','unified']),dist:find(H,['الحي','district','neighborhood']),email:find(H,['بريد','ايميل','إيميل','email','mail']),map:H.findIndex(x=>{const t=String(x||'').toLowerCase();return ['موقع','map','location','رابط'].some(k=>t.includes(k))&&!/لكتروني|web|site/.test(t)}),ig:find(H,['انستقرام','انستغرام','إنستقرام','instagram','insta']),web:H.findIndex(x=>{const t=String(x||'').toLowerCase();return /لكتروني|website|web site|الويب/.test(t)&&!/بريد|ميل|mail/.test(t)}),closed:find(H,['مغلق','closed']),br:find(H,['عدد الفروع','branches']),oph:find(H,['أرقام أخرى','other phones']),onm:find(H,['أسماء أخرى','other names']),phone:notCr(['جوال','هاتف','رقم','phone','mobile'],/السجل|الموحد/),type:find(H,['مطعم','كافي','نوع','type','تصنيف']),st:find(H,['المرحلة','الحالة']),lost:find(H,['سبب الإغلاق']),f:find(H,['أول تواصل']),nx:find(H,['المتابعة القادمة']),note:find(H,['ملاحظات'])};
       if(ci.name<0)return;if(ci.dist>=0)hasDist=true;if(ci.email>=0)hasEmail=true;
       for(let r=rg.s.r+1;r<=rg.e.r;r++){const g=k=>{if(ci[k]<0)return '';const cl=ws[XLSX.utils.encode_cell({r,c:rg.s.c+ci[k]})];if(!cl)return '';if(k==='map'||k==='web')return(cl.l&&cl.l.Target)||(k==='map'?(String(cl.v).startsWith('http')?cl.v:''):String(cl.v??'').trim());return String(cl.w??cl.v??'').trim()};
-        const n=g('name');if(n)out.push([n,g('map'),g('phone'),g('type'),g('dist'),g('email'),g('st'),g('lost'),g('f'),g('nx'),g('note'),g('ig'),g('web'),g('closed'),g('crName'),g('crNo'),g('uni'),g('br')])}});
+        const n=g('name');if(n)out.push([n,g('map'),g('phone'),g('type'),g('dist'),g('email'),g('st'),g('lost'),g('f'),g('nx'),g('note'),g('ig'),g('web'),g('closed'),g('crName'),g('crNo'),g('uni'),g('br'),g('oph'),g('onm')])}});
     if(!out.length)return toast('ما لقيت عمود «اسم البراند»');
-    const kOf=a=>{const p=normPhone(a[2]);return p?'p'+p:'n'+hash(String(a[0]).trim().toLowerCase())};
-    const idx=new Map(dataset.map((a,i)=>[kOf(a),i]));let added=0,updated=0;const fresh=out.map(a=>[...a.slice(0,6),a[11]||'',a[12]||'',a[13]||'',a[14]||'',a[15]||'',a[16]||'',a[17]||'']);
-    fresh.forEach(a=>{if(idx.has(kOf(a)))updated++;else added++});
-    const finish=mode=>{if(mode==='replace')dataset=fresh;else{fresh.forEach(a=>{const k=kOf(a);if(idx.has(k)){const o=dataset[idx.get(k)];for(let j=0;j<13;j++)if(a[j])o[j]=a[j]}else{idx.set(k,dataset.length);dataset.push(a)}})}
+    const fresh=out.map(a=>[...a.slice(0,6),a[11]||'',a[12]||'',a[13]||'',a[14]||'',a[15]||'',a[16]||'',a[17]||'']);
+    const plan=planUpload(fresh,out.map(a=>[a[18],a[19]])),{added,updated,absorbed,moved}=plan;
+    const finish=mode=>{keepUndo(f.name);applyUpload(fresh,plan,mode);
       srcInfo={hasDist:srcInfo.hasDist||hasDist||dataset.some(x=>x[4]),hasEmail:srcInfo.hasEmail||hasEmail||dataset.some(x=>x[5])};
-      uploads.push({file:f.name,date:today(),rows:out.length,added,updated,mode});load(dataset,srcInfo,true);save(true);restore()};
+      uploads.push({file:f.name,date:today(),rows:out.length,added,updated,mode,absorbed,moved});load(dataset,srcInfo,true);save(true);restore()};
     if(!dataset.length)return finish('replace');
-    openM(head('رفع القائمة',esc(f.name)+` — ${out.length.toLocaleString('en')} صف`)+`<div class="kp" style="grid-template-columns:1fr 1fr"><div class="card"><span>براندات جديدة</span><b>${added.toLocaleString('en')}</b></div><div class="card"><span>موجودة (تُحدَّث بياناتها)</span><b>${updated.toLocaleString('en')}</b></div></div>
-      <div class="menu"><button class="btn primary lg" id="uM">دمج مع القائمة المحفوظة <small style="color:inherit;opacity:.8">موصى به — ما يضيع شي</small></button><button class="btn lg" id="uR">استبدال القائمة بالكامل <small>البراندات غير الموجودة في الملف تختفي من القائمة</small></button></div>
-      <p class="note">في الحالتين: المراحل والسجل والملاحظات محفوظة ومرتبطة بكل براند.</p>`);
+    const n=x=>x.toLocaleString('en');
+    openM(head('رفع القائمة',esc(f.name)+` — ${n(out.length)} صف`)+`<div class="kp" style="grid-template-columns:1fr 1fr"><div class="card"><span>براندات جديدة</span><b>${n(added)}</b></div><div class="card"><span>موجودة (تُحدَّث بياناتها)</span><b>${n(updated)}</b></div>${absorbed?`<div class="card"><span>صفوف مكررة تندمج في براندها</span><b>${n(absorbed)}</b></div><div class="card"><span>براندات عليها شغلك ينتقل سجلها معها</span><b>${n(moved)}</b></div>`:''}</div>
+      <div class="menu"><button class="btn primary lg" id="uM">تحديث القائمة <small style="color:inherit;opacity:.8">موصى به — يضيف الجديد ويوحّد المكرر، وشغلك كله يبقى</small></button><button class="btn lg" id="uR">استبدال القائمة <small>القائمة تصير مثل الملف${plan.keepActive.length?` — ويبقى ${n(plan.keepActive.length)} براند عليه شغلك`:''}</small></button></div>
+      <p class="note">في الحالتين: المراحل والسجل والملاحظات تبقى وتنتقل مع البراند، وتقدر تتراجع عن الرفع من 🗄 ← «تراجع عن آخر رفع».</p>`);
     $('#uM').onclick=()=>finish('merge');$('#uR').onclick=()=>finish('replace');
     function restore(){
     const SLR=Object.fromEntries(STAGES.map(([k,l])=>[l,k]));Object.assign(SLR,{'تم الإرسال':'contacted','رفض':'lost','رقم غير صالح':'lost','لم يُتواصل':'new'});
@@ -2041,7 +2089,7 @@ function readFile(f){
     out.forEach(a=>{const s=SLR[a[6]];if((!s||s==='new')&&!a[10])return;const p=normPhone(a[2]),r=byKey[p?'p'+p:'n'+hash(String(a[0]).trim().toLowerCase())];if(!r||M(r).log&&M(r).log.length)return;
       const m={};if(s&&s!=='new'){m.stage=s;if(s==='lost')m.lost=LLR[a[7]]||(a[6]==='رقم غير صالح'?'invalid':'declined')}if(a[8])m.f=a[8];if(a[9])m.nx=a[9];if(a[10])m.note=a[10];
       m.log=a[8]&&s&&s!=='new'?[{t:new Date(a[8]+'T10:00').getTime(),k:'out',ch:r.kind==='wa'?'wa':'email'}]:[];upd(r,m);restored++});
-    closeM();refreshAll();toast(`تم الحفظ: ${added.toLocaleString('en')} جديد · ${updated.toLocaleString('en')} محدّث`+(restored?` · استُرجعت ${restored} حالة`:''))}
+    closeM();refreshAll();toast(`تم الحفظ: ${added.toLocaleString('en')} جديد · ${updated.toLocaleString('en')} محدّث`+(absorbed?` · ${absorbed.toLocaleString('en')} مكرر توحّد`:'')+(restored?` · استُرجعت ${restored} حالة`:''),{l:'تراجع',f:undoUpload})}
   }catch(err){toast('تعذّرت قراءة الملف')}};rd.readAsArrayBuffer(f)}
 $('#bTpl').onclick=tplList;$('#bSet').onclick=settingsM;$('#bUpload').onclick=uploadM;$('#bData').onclick=dataMenu;
 
@@ -2601,7 +2649,7 @@ async function notify(title,body){
 }
 function remindCheck(force){
   if(!settings.remind||!notifOK()||Notification.permission!=='granted')return;
-  if(!force){if(new Date().getHours()<(+settings.remindAt||9))return;if(LS.get('remindDay','')===today())return}
+  if(!force){const at=settings.remindAt===undefined||settings.remindAt===''?9:+settings.remindAt;if(new Date().getHours()<at)return;if(LS.get('remindDay','')===today())return}
   const du=dueList();
   if(!du.length&&!force)return;
   LS.set('remindDay',today());
@@ -2647,7 +2695,7 @@ function caFirstRun(){
 (async function boot(){
   await DB.open();
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-  const st=await DB.get('state'),ds=await DB.get('dataset');
+  const st=await DB.get('state'),ds=await DB.get('dataset');undoSnap=await DB.get('undo')||null;
   if(st){applySnapshot(st)}else{/* first run: migrate from previous localStorage version */ if(!meta)meta={}}
   if(ds&&ds.rows&&ds.rows.length){dataset=ds.rows;srcInfo=ds.srcInfo||srcInfo}else{dataset=(window.__DATA||[]).map(a=>a.slice(0,6));srcInfo={hasDist:dataset.some(x=>x[4]),hasEmail:dataset.some(x=>x[5])}}
   if(!templates.some(t=>t.id==='t5')){templates=templates.map(t=>t.id==='t2'&&/[؀-ۿ]/.test(t.body)&&t.name==='دعوة رسمية — إيميل'?DEF_TPL.find(x=>x.id==='t2'):t);templates.push(DEF_TPL.find(x=>x.id==='t5'))}
